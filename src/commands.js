@@ -59,16 +59,29 @@ export const HELP_TEXT = [
 export function statusText(state, options, thinking) {
   const temperature = resolveTemperature(state, options)
   const temperatureText = temperature === null ? 'off' : String(temperature)
+  const prompt = promptText(state, options)
   return [
     `会话状态：tone=${state.tone}  temp=${temperatureText}  web=${state.web ? 'on' : 'off'}  thinking=${thinking}`,
-    `系统提示：${promptForTone(state).length} 字符（${describePromptLength(state)}）`,
+    `系统提示：${prompt.length} 字符（${describePromptLength(prompt)}）`,
   ].join('\n')
-}/**
+}
+
+/**
+ * Render the system prompt this session would send.
+ *
  * @param {import('./session.js').ChatSessionState} state
+ * @param {import('./options.js').ChatOptions} options
  * @returns {string}
  */
-function describePromptLength(state) {
-  const text = promptForTone(state)
+function promptText(state, options) {
+  return promptForTone({ ...state, includeDate: options.includeDate })
+}
+
+/**
+ * @param {string} text
+ * @returns {string}
+ */
+function describePromptLength(text) {
   if (text.length === 0) return '为空，字段不出现'
   return 'complete 段，其余工程提示词全部丢弃'
 }
@@ -209,7 +222,7 @@ export function registerChatCommands(ctx, deps) {
     if (parsed.tone !== undefined) state.tone = parsed.tone
     if (parsed.customPrompt !== undefined) state.customPrompt = parsed.customPrompt
     trace?.({ via: 'command:tone', instance: INSTANCE_ID, sessionId: invocation?.agent?.session?.id ?? null, tone: state.tone, customLength: state.customPrompt.length })
-    return `语气切到 ${state.tone}。系统提示 ${promptForTone(state).length} 字符。`
+    return `语气切到 ${state.tone}。系统提示 ${promptText(state, options).length} 字符。`
   }
 
   const handleTemperature = (invocation) => {

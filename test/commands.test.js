@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseThink, registerChatCommands, savingsText, parseTemperature, parseTone, statusText } from '../src/commands.js'
 import { DEFAULTS } from '../src/options.js'
-import { CONCISE_PROMPT, CREATIVE_PROMPT, WEB_TONE_PROMPT } from '../src/prompts.js'
+import { CONCISE_PROMPT, CREATIVE_PROMPT, WEB_TONE_PROMPT, promptForTone } from '../src/prompts.js'
 import { addUsage, savingsOf, usageOf } from '../src/session.js'
 
 const warn = () => {}
@@ -121,14 +121,14 @@ test('statusText reports tone, temperature, web and the prompt length', () => {
   assert.match(web, /tone=web-tone/u)
   assert.match(web, /temp=1/u)
   assert.match(web, /web=off/u)
-  assert.equal(web.includes(String(WEB_TONE_PROMPT.length)), true)
+  assert.equal(web.includes(String(promptForTone({ tone: 'web-tone', customPrompt: '' }).length)), true)
 
   const concise = statusText({ ...webState, tone: 'concise' }, options, '默认关（新会话）')
-  assert.equal(concise.includes(String(CONCISE_PROMPT.length)), true)
+  assert.equal(concise.includes(String(promptForTone({ tone: 'concise', customPrompt: '' }).length)), true)
 
   const creative = statusText({ ...webState, tone: 'creative' }, options, '默认关（新会话）')
   assert.match(creative, /temp=1.28/u)
-  assert.equal(creative.includes(String(CREATIVE_PROMPT.length)), true)
+  assert.equal(creative.includes(String(promptForTone({ tone: 'creative', customPrompt: '' }).length)), true)
 
   const off = statusText({ ...webState, temperature: 'off', web: true }, options, '跟随界面')
   assert.match(off, /temp=off/u)

@@ -29,6 +29,14 @@
 
 `promptMode: "empty"` 时 `system` 字段不存在。
 
+三个非空风格（`web-tone`／`concise`／`creative`）会在最前面加一句本地日期
+
+`今天是 YYYY-MM-DD。`：粒度只到「日」，同一个自然日里前缀完全不变，所以 DeepSeek 的
+
+前缀缓存不会因为时间流逝而失效；跨天时才会重建一次。`includeDate: false` 可关掉，
+
+`promptMode: empty` 与 `custom` 永远不加日期。
+
 ### 引擎版本差异（`rc.1` vs `rc.5`）
 
 | 现象 | `rc.5`（桌面） | `rc.1`（DSH Go 固定版本） |
@@ -64,6 +72,7 @@ effort = options.reasoningEffort
 | --- | --- | --- | --- |
 | `promptMode` | `web-tone`、`empty`、`concise`、`creative`、`custom` | `web-tone` | 系统提示风格 |
 | `customPrompt` | 字符串 | `""` | `promptMode: custom` 时使用 |
+| `includeDate` | `true` / `false` | `true` | 给 `web-tone`／`concise`／`creative` 前置「今天是 YYYY-MM-DD。」；`empty` 与 `custom` 永不加 |
 | `temperature` | `0`–`1.5` 的数字或 `null` | `1` | 只在非思考请求发送；`null` 永不发送 |
 | `creativeTemperature` | `0`–`1.5` | `1.28` | `creative` 风格且温度仍是 `auto` 时使用 |
 | `webSearch` | `true` / `false` | `false` | 新会话默认是否放行联网工具 |

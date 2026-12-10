@@ -1,287 +1,243 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { Script } from 'node:vm'
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const read = (file) => readFileSync(join(root, file), 'utf8')
-
+const read = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8')
 const pkg = JSON.parse(read('package.json'))
-const client = read('client.js')
+const client = read('client.js').replace(/\r\n/g, '\n')
 const patch = read('cordis.patch.yml')
-const main = read('src/index.js')
 
-test('the browser half ships as the ./client export of the package', () => {
-  assert.equal(pkg.exports?.['./client'], './client.js')
-  assert.ok(pkg.files.includes('client.js'), 'files must list client.js')
-  assert.equal(pkg.dsh?.client?.platform, 'web')
-  assert.equal(pkg.dsh?.client?.immediately, true)
-  assert.ok(
-    pkg.dsh.client.inject?.includes('@deepseek-ai/dsh-client-ui-conversation'),
-    'the client half needs the conversation UI package',
-  )
-})
+function cssBlock(selector) {
+  const start = client.indexOf(selector + ' {')
+  assert.ok(start >= 0, 'missing CSS rule: ' + selector)
+  return client.slice(start, client.indexOf('\n}', start) + 2)
+}
 
-test('client.js is a classic script registering one module factory', () => {
-  // The loader appends a plain <script>; an ESM import/export anywhere in the
-  // file would be a syntax error and silently leave the slot empty.
+test('the browser entry remains a packaged, hand-written classic script', () => {
+  assert.equal(pkg.exports['./client'], './client.js')
+  assert.ok(pkg.files.includes('client.js'))
+  assert.ok(pkg.files.includes('NOTICE'))
+  assert.equal(pkg.dsh.client.platform, 'web')
+  assert.equal(pkg.dsh.client.immediately, true)
+  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-conversation'))
   assert.doesNotMatch(client, /^\s*(?:import|export)\s/m)
-  assert.match(client, /window\.__ModuleLoader__\.load\(/)
+  assert.doesNotThrow(() => new Script(client))
+  assert.equal((client.match(/window\.__ModuleLoader__\.load\(/g) ?? []).length, 1)
   assert.match(client, /id: 'dsh-plugin-chat-mode'/)
   assert.match(client, /factory\(require\)/)
   assert.match(client, /require\('react'\)/)
+  assert.match(client, /React\.createElement/)
+  assert.match(client, /document\.createElement\('style'\)/)
+  assert.match(client, /getElementById\(STYLE_ID\)/)
+  assert.doesNotMatch(client, /require\('(?!react')[^']+'/)
+  assert.doesNotMatch(client, /\b(?:fetch|XMLHttpRequest|sendBeacon)\s*\(/)
+  assert.doesNotMatch(client, /(?<![a-zA-Z])[a-zA-Z]:[\\/]/)
 })
 
-test('the buttons mount into the composer and gate on the chat preset', () => {
-  assert.match(client, /conversation\.input\.right/)
-  assert.match(client, /id: 'chat-mode-toggles'/)
-  assert.match(client, /const CHAT_PRESET = 'chat'/)
-  assert.match(client, /preset !== CHAT_PRESET\) return null/)
-  assert.match(client, /chat-toggle-thinking/)
-  assert.match(client, /chat-toggle-web/)
-})
-
-test('the web toggle goes through the local /web command, not a model request', () => {
-  assert.match(client, /remote\.commands\.execute\(sessionId, line, \[\]\)/)
-  assert.match(client, /'\/web on' : '\/web off'/)
-})
-
-test('the thinking toggle shares the model directory store', () => {
-  assert.match(client, /reasoningEffort: next/)
-  assert.match(client, /const next = thinking \? 'off' : 'high'/)
-  assert.match(client, /modelDirectories/)
-})
-
-test('the root patch row exists so the host can discover the client half', () => {
-  // Preset child rows never reach the loader's entry registry, so the client
-  // half needs a row of its own at the top level of the patch.
+test('registration, Chat gating and the existing state transports are preserved', () => {
   assert.match(patch, /id: chat-mode-client/)
-  assert.match(patch, /name: dsh-plugin-chat-mode/)
   assert.match(patch, /clientOnly: true/)
-  // The host half must not start twice because of that row.
-  assert.match(main, /clientOnly/)
-})
-
-test('the toggles use the chat-demo outline icons instead of emoji', () => {
-  assert.doesNotMatch(client, /\u{1F9E0}|\u{1F310}/u, 'emoji glyphs must be gone')
-  assert.match(client, /function ThinkIcon\(\)/)
-  assert.match(client, /function GlobeIcon\(\)/)
-  assert.match(client, /viewBox: '0 0 14 14'/)
-  assert.match(client, /fill: 'currentColor'/)
-})
-
-test('the toggles carry the chat-demo geometry and theme tokens', () => {
-  assert.match(client, /chat-mode-toggle\b/)
-  assert.match(client, /height: 34px/)
-  assert.match(client, /border-radius: 18px/)
-  assert.match(client, /font-size: 13px/)
-  assert.match(client, /--cm-border: rgba\(15, 17, 20, 0\.14\)/)
-  assert.match(client, /--cm-accent: #4d6bfe/)
-  assert.match(client, /--cm-accent: #7c97ff/)
-  assert.match(client, /data-theme/)
-  assert.match(client, /label\('联网搜索', 'Search'\)/)
-})
-
-test('the icons keep their chat-demo attribution', () => {
+  assert.match(read('src/index.js'), /clientOnly/)
+  assert.match(client, /conversation\.input\.right/)
+  assert.match(client, /preset !== CHAT_PRESET\) return null/)
+  assert.match(client, /const CHAT_PRESET = 'chat'/)
+  assert.match(client, /directoryStore: directory\.store/)
+  assert.match(client, /select: \(selection\) => directory\.select\(selection\)/)
+  assert.match(client, /remote\.commands\.execute\(sessionId, line, \[\]\)/)
+  assert.match(client, /ctx\.on\('command\/executed', handler\)/)
   assert.match(client, /deepseek-ai\/chat-demo/)
-  assert.ok(pkg.files.includes('NOTICE'), 'the MIT notice must ship in the package')
 })
 
-test('state changes ease instead of snapping', () => {
-  assert.match(client, /background-color 180ms cubic-bezier\(0\.4, 0, 0\.2, 1\)/)
-  assert.match(client, /border-color 180ms cubic-bezier\(0\.4, 0, 0\.2, 1\)/)
-  assert.match(client, /color 180ms cubic-bezier\(0\.4, 0, 0\.2, 1\)/)
-  assert.match(client, /box-shadow 180ms cubic-bezier\(0\.4, 0, 0\.2, 1\)/)
-  assert.match(client, /button\.chat-mode-toggle:active \{\s*transform: scale\(0\.96\)/)
-  assert.match(client, /transition-duration: 100ms/)
-  assert.match(client, /prefers-reduced-motion: reduce/)
-  assert.match(client, /animation: none !important/)
-})
-
-test('the think icon is a layered atom, not a rotating whole svg', () => {
-  assert.doesNotMatch(client, /chat-mode-icon-pop/, 'the old scale-bounce must be gone')
-  // Two tilted elliptical orbits, each its own group, plus a fixed centre core.
-  assert.equal((client.match(/cm-think-orbit cm-think-orbit-a/g) ?? []).length, 1)
-  assert.equal((client.match(/cm-think-orbit cm-think-orbit-b/g) ?? []).length, 1)
-  assert.match(client, /createElement\('ellipse', \{\s*cx: 7,\s*cy: 7,\s*rx: 6,\s*ry: 2\.6,\s*transform: 'rotate\(45 7 7\)'/)
-  assert.match(client, /createElement\('ellipse', \{\s*cx: 7,\s*cy: 7,\s*rx: 6,\s*ry: 2\.6,\s*transform: 'rotate\(-45 7 7\)'/)
-  assert.match(client, /className: 'cm-think-core',\s*cx: 7,\s*cy: 7,\s*r: 1\.15,\s*fill: 'currentColor'/)
-  // Each layer must rotate around its own centre, never the viewport origin.
-  assert.match(client, /\.cm-think-orbit,\s*\.cm-think-core \{\s*transform-box: fill-box;\s*transform-origin: center;/)
-  // The svg itself must never be the animated element.
-  assert.doesNotMatch(client, /\[data-turn\] \.chat-mode-icon svg\s*\{/)
-  assert.doesNotMatch(client, /\[aria-pressed='true'\] \.chat-mode-icon svg\s*\{\s*animation/)
-})
-
-test('turn on sweeps the two orbits in opposite directions with a stagger', () => {
-  assert.match(client, /\.chat-mode-toggle\[data-turn='on'\] \.cm-think-orbit-a \{\s*animation: cm-think-turn-on-a 460ms cubic-bezier\(0\.22, 1, 0\.36, 1\);/)
-  assert.match(client, /\.chat-mode-toggle\[data-turn='on'\] \.cm-think-orbit-b \{\s*animation: cm-think-turn-on-b 400ms cubic-bezier\(0\.22, 1, 0\.36, 1\) 60ms;/)
-  // Orbit A turns clockwise with a horizontal flatten, B turns anticlockwise with
-  // a vertical flatten, both ending on identity so no permanent tilt remains.
-  assert.match(client, /@keyframes cm-think-turn-on-a \{\s*from \{ transform: rotate\(0deg\) scaleX\(1\); \}\s*50% \{ transform: rotate\(90deg\) scaleX\(0\.72\); \}\s*to \{ transform: rotate\(180deg\) scaleX\(1\); \}/)
-  assert.match(client, /@keyframes cm-think-turn-on-b \{\s*from \{ transform: rotate\(0deg\) scaleY\(1\); \}\s*50% \{ transform: rotate\(-90deg\) scaleY\(0\.72\); \}\s*to \{ transform: rotate\(-180deg\) scaleY\(1\); \}/)
-  // The core pulses instead of orbiting.
-  assert.match(client, /@keyframes cm-think-core-pulse \{\s*0% \{ transform: scale\(1\); \}\s*45% \{ transform: scale\(1\.18\); \}\s*100% \{ transform: scale\(1\); \}/)
-  assert.match(client, /\[data-turn='on'\] \.cm-think-core \{\s*animation: cm-think-core-pulse 460ms/)
-  // One-shot only: no fill mode pinning the last frame and no looping.
-  assert.doesNotMatch(client, /animation-fill-mode|animation: [^;]*infinite|infinite/)
-})
-
-test('turn off runs the same orbits backwards', () => {
-  assert.match(client, /\.chat-mode-toggle\[data-turn='off'\] \.cm-think-orbit-a \{\s*animation: cm-think-turn-off-a 420ms cubic-bezier\(0\.22, 1, 0\.36, 1\);/)
-  assert.match(client, /\.chat-mode-toggle\[data-turn='off'\] \.cm-think-orbit-b \{\s*animation: cm-think-turn-off-b 360ms cubic-bezier\(0\.22, 1, 0\.36, 1\) 60ms;/)
-  assert.match(client, /@keyframes cm-think-turn-off-a \{\s*from \{ transform: rotate\(0deg\) scaleX\(1\); \}\s*50% \{ transform: rotate\(-90deg\) scaleX\(0\.72\); \}\s*to \{ transform: rotate\(-180deg\) scaleX\(1\); \}/)
-  assert.match(client, /@keyframes cm-think-turn-off-b \{\s*from \{ transform: rotate\(0deg\) scaleY\(1\); \}\s*50% \{ transform: rotate\(90deg\) scaleY\(0\.72\); \}\s*to \{ transform: rotate\(180deg\) scaleY\(1\); \}/)
-  // Off must not re-trigger the switch-on core pulse.
-  assert.doesNotMatch(client, /\[data-turn='off'\] \.cm-think-core \{\s*animation/)
-})
-
-test('the globe meridians slide inside the clipPath while the ring stays still', () => {
-  assert.equal((client.match(/dsh-chat-globe-clip/g) ?? []).length, 1, 'the clip id must be declared once')
-  assert.match(client, /const GLOBE_CLIP_ID = 'dsh-chat-globe-clip'/)
-  assert.match(client, /createElement\(\s*'clipPath',\s*\{ id: GLOBE_CLIP_ID \}/)
-  assert.match(client, /className: 'cm-globe-meridians', clipPath: `url\(#\$\{GLOBE_CLIP_ID\}\)`/)
-  // Two to three curved meridians inside the clipped group.
-  const clipped = /className: 'cm-globe-meridians', clipPath: `url\(#\$\{GLOBE_CLIP_ID\}\)` \},([\s\S]*?)\),\s*React\.createElement\('circle'/.exec(client)
-  assert.ok(clipped, 'the clipped meridian group must precede the static ring')
-  assert.ok((clipped[1].match(/createElement\('path'/g) ?? []).length >= 2, 'at least two meridians')
-  // Only the meridian group is animated; the static ring and equator are not.
-  assert.match(client, /\.chat-mode-toggle\[data-turn='on'\] \.cm-globe-meridians \{\s*animation: cm-globe-turn-on 480ms cubic-bezier\(0\.22, 1, 0\.36, 1\);/)
-  assert.match(client, /\.chat-mode-toggle\[data-turn='off'\] \.cm-globe-meridians \{\s*animation: cm-globe-turn-off 440ms cubic-bezier\(0\.22, 1, 0\.36, 1\);/)
-  assert.match(client, /@keyframes cm-globe-turn-on \{\s*from \{ transform: translateX\(-2\.4px\) scaleX\(0\.9\); \}\s*to \{ transform: translateX\(0\) scaleX\(1\); \}/)
-  assert.match(client, /@keyframes cm-globe-turn-off \{\s*from \{ transform: translateX\(2\.4px\) scaleX\(1\); \}\s*to \{ transform: translateX\(0\) scaleX\(1\); \}/)
-  assert.match(client, /\.cm-globe-meridians \{\s*transform-box: fill-box;\s*transform-origin: center;/)
-  assert.doesNotMatch(client, /\[data-turn\] \.chat-mode-globe \{\s*animation/)
-})
-
-test('the direction marker only fires on a real state change', () => {
-  // data-turn is written from the hook's one-shot marker, never from aria-pressed.
-  assert.match(client, /'data-turn': props\.turn === 'turn-on' \? 'on' : props\.turn === 'turn-off' \? 'off' : undefined/)
-  assert.match(client, /function useTurnAnimation\(active, kind\) \{/)
-  assert.match(client, /const previous = React\.useRef\(active\)/)
-  assert.match(client, /if \(previous\.current === active\) return/)
-  assert.match(client, /previous\.current = active\s*setTurn\(active \? 'turn-on' : 'turn-off'\)/)
-  // Both directions use the same marker, so a repeat activation needs the key.
-  assert.match(client, /setSequence\(\(count\) => count \+ 1\)/)
-  assert.match(client, /iconKey: `\$\{kind\}-\$\{sequence\}`/)
-  assert.match(client, /key: props\.iconKey/)
-  // The window clears the marker again: 500/520 on, 460/480 off.
-  assert.match(client, /turn === 'turn-on'\s*\? \(kind === 'think' \? 500 : 520\)/)
-  assert.match(client, /: \(kind === 'think' \? 460 : 480\)/)
-  assert.match(client, /setTimeout\(\(\) => setTurn\(null\), duration\)/)
-  // Each icon owns its own instance of the state machine.
-  assert.match(client, /const thinkTurn = useTurnAnimation\(thinking, 'think'\)/)
-  assert.match(client, /const webTurn = useTurnAnimation\(web, 'web'\)/)
-  // The old whole-svg spin machine must be gone.
-  assert.doesNotMatch(client, /useActivationSpin|data-spin|chat-mode-spin/)
-})
-
-test('a running web command never disables the pill', () => {
-  assert.match(client, /cursor: pointer/)
-  assert.doesNotMatch(client, /cursor: not-allowed/)
-  assert.doesNotMatch(client, /button\.chat-mode-toggle:disabled\s*\{/)
-  // The Toggle component must not receive a disabled attribute at all.
-  assert.doesNotMatch(client, /\bdisabled: (?:true|busy)/)
-  assert.doesNotMatch(client, /aria-disabled/)
-})
-
-test('the web toggle flips before it awaits and rolls back on failure', () => {
-  const start = client.indexOf('const toggleWeb = React.useCallback')
-  const end = client.indexOf('}, [mute, props, web])', start)
-  assert.ok(start >= 0 && end > start, 'toggleWeb must exist')
-  const body = client.slice(start, end)
-  // The press state moves before the command leaves.
-  assert.match(body, /if \(inFlight\.current\) return/)
-  assert.match(body, /inFlight\.current = true/)
-  assert.match(body, /const previous = web/)
-  assert.match(body, /const next = !web/)
-  assert.ok(body.indexOf('setWeb(next)') !== -1, 'optimistic flip must exist')
-  assert.ok(
-    body.indexOf('setWeb(next)') < body.indexOf('await props.runCommand'),
-    'the flip must happen before the await',
-  )
-  // Only a success is remembered; a failure restores the previous value.
-  assert.match(body, /await props\.runCommand\(next \? '\/web on' : '\/web off'\)/)
-  assert.match(body, /props\.rememberWeb\(props\.sessionId, next\)/)
-  assert.ok(body.indexOf('props.rememberWeb') > body.indexOf('await props.runCommand'))
-  const catchBlock = body.slice(body.indexOf('} catch {'))
-  assert.match(catchBlock, /setWeb\(previous\)/)
-  assert.match(catchBlock, /mute\('web', false\)/)
-  // The lock is released whatever happens.
-  assert.match(body, /\} finally \{\s*inFlight\.current = false/)
-})
-
-test('the tooltip is the dark web bubble in both themes', () => {
-  assert.match(client, /--cm-tip-bg: #1f2329/)
-  assert.match(client, /--cm-tip-text: #ffffff/)
-  assert.match(client, /--cm-tip-border: rgba\(255, 255, 255, 0\.08\)/)
-  assert.match(client, /border-radius: 8px/)
-  assert.match(client, /box-shadow: 0 10px 28px rgba\(0, 0, 0, 0\.32\)/)
-  // The old light bubble colours are gone; dark theme inherits the same bubble.
-  assert.doesNotMatch(client, /--cm-tip-bg: #ffffff/)
-  assert.doesNotMatch(client, /--cm-tip-bg: #23262d/)
-  assert.doesNotMatch(client, /--cm-tip-text: #(?:1f2329|23262d)/)
-})
-
-test('reduced motion disables every icon animation', () => {
-  const block = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/.exec(client)
-  assert.ok(block, 'the reduced motion guard must exist')
-  for (const selector of ['.chat-mode-icon', '.cm-think-orbit', '.cm-think-core', '.cm-globe-meridians']) {
-    assert.ok(block[1].includes(selector), `${selector} must be covered by the guard`)
+test('the pills use restrained neutral hover and separate selected border and halo', () => {
+  const normal = cssBlock('.chat-mode-toggles button.chat-mode-toggle')
+  for (const value of ['height: 34px', 'border-radius: 18px', 'font-size: 13px',
+    'appearance: none', 'outline: none', 'border-style: solid', 'border-width: 1px',
+    'background-color: transparent', 'cursor: pointer']) assert.ok(normal.includes(value), value)
+  assert.match(client, /--cm-border: rgba\(0, 0, 0, 0\.12\)/)
+  assert.match(client, /--cm-hover: rgba\(0, 0, 0, 0\.035\)/)
+  assert.match(client, /--cm-selected-border: rgba\(77, 107, 254, 0\.32\)/)
+  assert.match(client, /--cm-label: #4d6bfe/)
+  assert.match(client, /--cm-soft: rgba\(77, 107, 254, 0\.12\)/)
+  const selected = cssBlock(".chat-mode-toggles button.chat-mode-toggle[aria-pressed='true']")
+  assert.match(selected, /background-color: var\(--cm-soft\)/)
+  assert.match(selected, /border-color: var\(--cm-selected-border\)/)
+  assert.match(selected, /box-shadow: none/)
+  const hover = cssBlock(".chat-mode-toggles button.chat-mode-toggle[aria-pressed='true']:hover")
+  assert.match(hover, /border-color: var\(--cm-accent\)/)
+  assert.match(hover, /box-shadow: 0 0 0 2px var\(--cm-glow\)/)
+  assert.match(client, /--cm-glow: rgba\(77, 107, 254, 0\.14\)/)
+  assert.match(cssBlock(".chat-mode-toggles[data-theme='dark']"), /--cm-label: #a0b4ff/)
+  for (const prefix of ['', "[aria-pressed='true']"]) {
+    assert.match(cssBlock('.chat-mode-toggles button.chat-mode-toggle' + prefix + ':focus-visible'),
+      /box-shadow: 0 0 0 2px var\(--cm-focus\)/)
   }
-  assert.match(block[1], /transition: none !important/)
-  assert.match(block[1], /animation: none !important/)
+  assert.doesNotMatch(client, /\bdisabled:|aria-disabled|cursor: not-allowed/)
 })
 
-test('the pill owns its border so no square host frame can appear', () => {
-  assert.match(client, /\.chat-mode-toggles button\.chat-mode-toggle \{/)
-  assert.match(client, /appearance: none/)
-  assert.match(client, /-webkit-appearance: none/)
-  assert.match(client, /border-style: solid/)
-  assert.match(client, /border-width: 1px/)
-  assert.match(client, /border-color: var\(--cm-border\)/)
-  assert.match(client, /box-shadow: none/)
-  assert.match(client, /-webkit-tap-highlight-color: transparent/)
-  assert.doesNotMatch(client, /border: 1px solid var\(--dsw-alias-border-l2/)
+test('the atom layers sweep equal angles in opposite on/off directions', () => {
+  assert.match(client, /className: 'cm-think-orbits'/)
+  assert.match(client, /transform: 'rotate\(45 7 7\)'/)
+  assert.match(client, /transform: 'rotate\(-45 7 7\)'/)
+  const orbits = cssBlock('.cm-think-orbits')
+  assert.match(orbits, /transform-box: view-box/)
+  assert.match(orbits, /transform-origin: 7px 7px/)
+  for (const [direction, sign] of [['on', ''], ['off', '-']]) {
+    const frames = cssBlock('@keyframes cm-think-turn-' + direction)
+    assert.match(frames, /from \{ transform: rotate\(0deg\); \}/)
+    assert.ok(frames.includes('to { transform: rotate(' + sign + '180deg); }'))
+    assert.doesNotMatch(frames, /scale|translate|opacity|stroke-dash/)
+  }
+  assert.doesNotMatch(client, /\.cm-think-core\s*\{|cm-think-core-pulse/)
+  assert.doesNotMatch(client, /stroke-dash|strokeDash|fill-box/)
+  assert.doesNotMatch(client, /animation:[^;]*infinite|animation-fill-mode/)
+  assert.doesNotMatch(cssBlock('.chat-mode-icon svg'), /animation|transform:/)
 })
 
-test('focus and active states glow softly instead of drawing a hard box', () => {
-  assert.match(client, /\.chat-mode-toggles button\.chat-mode-toggle:focus \{\s*outline: none;\s*box-shadow: none;/)
-  assert.match(client, /button\.chat-mode-toggle:focus-visible \{\s*outline: none;\s*border-color: var\(--cm-accent\);\s*box-shadow: 0 0 0 2px var\(--cm-focus\);/)
-  assert.match(client, /--cm-focus: rgba\(77, 107, 254, 0\.25\)/)
-  assert.match(client, /--cm-focus: rgba\(124, 151, 255, 0\.32\)/)
-  assert.match(client, /outline: none/)
-  // The resting/selected state keeps the ring for the keyboard only.
-  assert.match(client, /button\.chat-mode-toggle\[aria-pressed='true'\] \{[^}]*box-shadow: none;/)
+test('globe rests on two curved longitudes and fades flattened arcs without a centre line', () => {
+  assert.doesNotMatch(client, /clipPath|cm-globe-clip|translateX/)
+  const meridian = cssBlock('.cm-globe-meridian')
+  assert.match(meridian, /transform-box: view-box/)
+  assert.match(meridian, /transform-origin: 7px 7px/)
+  const parts = [0, 1, 2, 3]
+  const pose = (text) => {
+    const scale = /scaleX\(([-.\d]+)\)/.exec(text)
+    assert.ok(scale, 'each meridian must use horizontal projection')
+    return { scale: Number(scale[1]), opacity: Number(/opacity: ([.\d]+)/.exec(text)?.[1] ?? 1) }
+  }
+  const visible = (poses) => poses.filter((part) => part.opacity > 0)
+    .map((part) => [part.scale, part.opacity]).sort((a, b) => a[0] - b[0])
+  const restOff = parts.map((part) => pose(cssBlock('.cm-globe-meridian-' + part)))
+  const restOn = restOff
+  // The reference glyph has two curved longitudes, with no vertical centre line.
+  assert.deepEqual(visible(restOff), [[-0.5, 1], [0.5, 1]])
+  assert.equal(restOff[2].opacity, 0)
+  assert.doesNotMatch(client, /aria-pressed='true'] \.cm-globe-meridian/)
+  assert.doesNotMatch(client, /cm-globe-axis/)
+  const rightward = [[-1, -0.5], [-0.5, -0.001], [0.001, 0.5], [0.5, 1]]
+  for (const direction of ['on', 'off']) {
+    const sweeps = parts.map((part) => {
+      const frames = cssBlock('@keyframes cm-globe-turn-' + direction + '-' + part)
+      assert.doesNotMatch(frames, /translate|rotate|scale\(|opacity|\d+%/)
+      const start = /from \{([^}]+)\}/.exec(frames)
+      const end = /to \{([^}]+)\}/.exec(frames)
+      assert.ok(start && end)
+      const sweep = { start: pose(start[1]), end: pose(end[1]) }
+      assert.deepEqual([sweep.start.scale, sweep.end.scale],
+        rightward[part].map((scale) => direction === 'on' ? scale : -scale))
+      // Edge opacity runs separately, preserving the shared projection easing.
+      sweep.start.opacity = part === 0 || part === 2 ? 0 : 1
+      sweep.end.opacity = part === 1 || part === 3 ? 0 : 1
+      const rule = cssBlock(".chat-mode-toggle[data-turn='" + direction + "'] .cm-globe-meridian-" + part)
+      if (part === 0) assert.match(rule, /cm-globe-enter/)
+      else if (part === 1) assert.match(rule, /cm-globe-approach-axis/)
+      else if (part === 2) assert.match(rule, /cm-globe-leave-axis/)
+      else if (part === 3) assert.match(rule, /cm-globe-exit/)
+      return sweep
+    })
+    assert.deepEqual(visible(sweeps.map((sweep) => sweep.start)),
+      visible(direction === 'on' ? restOff : restOn), 'no initial jump')
+    assert.deepEqual(visible(sweeps.map((sweep) => sweep.end)),
+      visible(direction === 'on' ? restOn : restOff), 'no jump when data-turn clears')
+    for (const sweep of sweeps) {
+      // The right semicircle has x > 7, so increasing scale moves it rightward.
+      assert.ok(direction === 'on' ? sweep.end.scale > sweep.start.scale : sweep.end.scale < sweep.start.scale)
+      assert.ok(Math.abs(sweep.start.scale) <= 1 && Math.abs(sweep.end.scale) <= 1)
+      assert.ok(sweep.start.scale * sweep.end.scale > 0, 'no scale may cross the singular zero projection')
+    }
+    // All curves share an easing function; sample its interpolation fraction.
+    for (let step = 0; step <= 100; step++) {
+      const progress = step / 100
+      const scales = sweeps.map(({ start, end }) => start.scale + (end.scale - start.scale) * progress)
+        .sort((a, b) => a - b)
+      for (const scale of scales) assert.ok(Math.abs(scale) >= 0.001 - 1e-12)
+      for (let index = 1; index < scales.length; index++) {
+        assert.ok(Math.abs(scales[index] - scales[index - 1] - 0.5) <= 0.001 + 1e-12,
+          'half-radius spacing must hold to the specified 0.001 nonzero-centre tolerance')
+      }
+      assert.ok(scales.filter((scale) => Math.abs(scale) >= 0.25).length >= 2,
+        'multiple curved meridians must survive throughout the turn; never collapse to a plus')
+      // Projection and alpha use the same easing. As an inner arc flattens,
+      // its alpha must approach zero instead of drawing a full-width bar.
+      for (const part of [1, 2]) {
+        const { start, end } = sweeps[part]
+        const scale = start.scale + (end.scale - start.scale) * progress
+        const opacity = start.opacity + (end.opacity - start.opacity) * progress
+        assert.ok(Math.abs(opacity - (Math.abs(scale) - 0.001) / 0.499) < 1e-12,
+          'moving central strokes must fade in proportion to their curvature')
+        if (Math.abs(scale) <= 0.08) assert.ok(opacity < 0.16)
+      }
+    }
+  }
+  const enter = cssBlock('@keyframes cm-globe-enter')
+  const exit = cssBlock('@keyframes cm-globe-exit')
+  assert.match(enter, /from \{ opacity: 0; \}/)
+  assert.match(enter, /20%, to \{ opacity: 1; \}/)
+  assert.match(exit, /from, 80% \{ opacity: 1; \}/)
+  assert.match(exit, /to \{ opacity: 0; \}/)
+  assert.doesNotMatch(enter + exit, /transform/)
+  const approach = cssBlock('@keyframes cm-globe-approach-axis')
+  const leave = cssBlock('@keyframes cm-globe-leave-axis')
+  assert.match(approach, /from \{ opacity: 1; \}/)
+  assert.match(approach, /to \{ opacity: 0; \}/)
+  assert.match(leave, /from \{ opacity: 0; \}/)
+  assert.match(leave, /to \{ opacity: 1; \}/)
+  assert.doesNotMatch(approach + leave, /transform|\d+%/)
 })
 
-test('the tooltip is a delayed CSS bubble, not a native title', () => {
-  assert.doesNotMatch(client, /title:/, 'a native title would pop instantly and ignore the theme')
-  assert.match(client, /'data-tooltip': props\.tooltip/)
+test('button feedback, press, tooltip and SVG animations have separate timing contracts', () => {
+  const button = cssBlock('.chat-mode-toggles button.chat-mode-toggle')
+  for (const property of ['background-color', 'border-color', 'color', 'box-shadow']) {
+    assert.ok(button.includes(property + ' 150ms cubic-bezier(0.4, 0, 0.2, 1)'))
+  }
+  assert.match(button, /transform 150ms ease-out/)
+  assert.match(cssBlock('.chat-mode-toggles button.chat-mode-toggle:active'), /transform: scale\(0\.96\)/)
+  assert.match(cssBlock('.chat-mode-tooltip'), /transition: opacity 150ms ease, transform 150ms ease/)
+  const interactions = [button, cssBlock('.chat-mode-tooltip')].flatMap((block) => {
+    const transition = /transition:([^;]+);/.exec(block)
+    assert.ok(transition)
+    return [...transition[1].matchAll(/(\d+)ms/g)].map((match) => Number(match[1]))
+  })
+  assert.equal(interactions.length, 7)
+  for (const duration of interactions) assert.ok(duration >= 120 && duration <= 220)
+  const animations = [...client.matchAll(/animation:\s*(cm-[^;]+);/g)]
+  assert.equal(animations.length, 10)
+  let tracks = 0
+  for (const [, animation] of animations) {
+    const timings = [...animation.matchAll(/cm-(?:think|globe)-[\w-]+ (\d+)ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/g)]
+    assert.ok(timings.length > 0)
+    assert.equal(timings.length, (animation.match(/cm-/g) ?? []).length)
+    for (const [, duration] of timings) assert.ok(Number(duration) >= 480 && Number(duration) <= 560)
+    tracks += timings.length
+  }
+  assert.equal(tracks, 18, 'two orbit, eight projection, four edge and four curvature-opacity tracks')
+  // Resting selection never restarts an icon animation; only a real turn does.
+  for (const direction of ['on', 'off']) {
+    for (const layer of ['think-orbits', 'globe-meridian-0', 'globe-meridian-1', 'globe-meridian-2', 'globe-meridian-3']) {
+      assert.match(cssBlock(".chat-mode-toggle[data-turn='" + direction + "'] .cm-" + layer), /animation: cm-/)
+    }
+  }
+})
+
+test('reduced motion disables icons, tooltip movement and button press', () => {
+  const reduced = cssBlock('@media (prefers-reduced-motion: reduce)')
+  for (const selector of ['.chat-mode-tooltip', '.cm-think-orbits', '.cm-globe-meridian']) {
+    assert.ok(reduced.includes(selector))
+  }
+  assert.match(reduced, /animation: none !important/)
+  assert.match(reduced, /transition: none !important/)
+  assert.match(reduced, /:active\s*\{\s*transform: none/)
+})
+
+test('tooltip styling escapes the composer and keeps the product copy', () => {
+  const tip = cssBlock('.chat-mode-tooltip')
+  assert.match(tip, /position: fixed/)
+  assert.match(tip, /background-color: #1f2329/)
+  assert.match(tip, /color: #ffffff/)
+  assert.match(tip, /box-shadow:/)
+  assert.match(tip, /pointer-events: none/)
+  assert.doesNotMatch(client, /title:|chat-mode-toggle::after|innerHTML/)
   assert.match(client, /'aria-description': props\.tooltip/)
-  assert.match(client, /content: attr\(data-tooltip\)/)
-  assert.match(client, /opacity: 0;\s*transform: translate\(-50%, 4px\)/)
-  assert.match(client, /opacity 160ms ease, transform 160ms ease/)
-  assert.match(client, /pointer-events: none/)
-  assert.match(client, /\.chat-mode-toggles \.chat-mode-toggle:hover::after \{[\s\S]*?transition-delay: 380ms/)
-  assert.match(client, /transition-delay: 0ms/)
-  assert.match(client, /\.chat-mode-toggles \.chat-mode-toggle:active::after,\s*\.chat-mode-toggles \.chat-mode-toggle:focus-visible::after/)
-})
-
-test('a click suppresses the tooltip until the pointer leaves', () => {
-  assert.match(client, /data-tooltip-muted/)
-  assert.match(client, /\[data-tooltip-muted='true'\]::after \{\s*content: none;/)
-  assert.match(client, /onPointerDown: props\.onPointerDown/)
-  assert.match(client, /onPointerLeave: props\.onPointerLeave/)
-  assert.match(client, /onPointerDown: \(\) => mute\('think', true\)/)
-  assert.match(client, /onPointerLeave: \(\) => mute\('think', false\)/)
-  assert.match(client, /onPointerDown: \(\) => mute\('web', true\)/)
-  assert.match(client, /onPointerLeave: \(\) => mute\('web', false\)/)
-})
-
-test('the tooltip copy matches the product wording', () => {
-  assert.match(client, /label\('先思考后回答，解决推理问题', 'Think before answering to solve reasoning tasks'\)/)
-  assert.match(client, /label\('按需搜索网页', 'Search the web as needed'\)/)
-  assert.match(client, /border: 1px solid var\(--cm-tip-border\)/)
+  assert.match(client, /先思考后回答，解决推理问题/)
+  assert.match(client, /按需搜索网页/)
 })

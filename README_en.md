@@ -110,6 +110,7 @@ Preset sub-rows are **read-only** in the settings UI, so tune the mode with `~/.
 ```json
 {
   "promptMode": "web-tone",
+  "includeDate": true,
   "temperature": 1.0,
   "defaultThinking": "off"
 }

@@ -18,7 +18,7 @@
  */
 
 import { appendFileSync } from 'node:fs'
-import { configFilePath, isDeepSeekProvider, loadOptions, shouldSendTemperature } from './options.js'
+import { configFilePath, isDeepSeekProvider, loadOptions, shouldSendTemperature, thinkingSupportOf } from './options.js'
 import { promptForTone } from './prompts.js'
 import { addUsage, INSTANCE_ID, resolveTemperature, stateOf } from './session.js'
 import { registerChatCommands } from './commands.js'
@@ -113,15 +113,17 @@ export function apply(ctx, config = {}) {
     order: 0,
     text: (/** @type {any} */ context) => {
       const state = stateFor(context?.agent)
+      const prompt = promptForTone({ ...state, includeDate: options.includeDate })
       trace?.({
         via: 'prompt:render',
         instance: INSTANCE_ID,
         keys: context === undefined ? [] : Object.keys(context),
         sessionId: context?.agent?.session?.id ?? null,
         tone: state.tone,
-        chars: promptForTone(state).length,
+        includeDate: options.includeDate,
+        chars: prompt.length,
       })
-      return promptForTone(state)
+      return prompt
     },
     complete: true,
   }), 'chat-mode.prompt')
@@ -232,17 +234,25 @@ export function apply(ctx, config = {}) {
     const agent = payload?.agent
     const state = agent === undefined ? undefined : stateFor(agent)
     const temperature = state === undefined ? null : resolveTemperature(state, options)
-    const effort = agent?.model?.current?.()?.reasoningEffort
+    const current = agent?.model?.current?.()
+    const effort = current?.reasoningEffort
+    const supportsThinking = thinkingSupportOf(current)
     // `/temp` is a live, per-session choice. It must win over the value the
     // harness persisted in the request header after the first request
     // (`spent`), so it takes a different branch than the row/file default.
     const locked = state !== undefined && state.temperature !== 'auto'
-    const canSend = effort === 'off' && temperature !== null
+    // Policy check independent of any already-present temperature: `locked`
+    // needs to override the persisted header value, the default path must not.
+    const sendable = temperature !== null
+      && shouldSendTemperature(effort, temperature, undefined, supportsThinking)
+    const canSend = sendable
     const traceLine = {
       via: 'agent/request',
       provider: resolved.provider,
       model: resolved.model,
       reasoningEffort: resolved.reasoningEffort ?? null,
+      supportsThinking: supportsThinking ?? null,
+      modelKeys: current === undefined ? null : Object.keys(current),
       maxTokens: resolved.maxTokens ?? null,
     }
     if (locked) {
@@ -251,13 +261,13 @@ export function apply(ctx, config = {}) {
       const { temperature: _dropped, ...rest } = resolved
       return rest
     }
-    const accept = shouldSendTemperature(effort, temperature, resolved.temperature)
+    const accept = sendable && resolved.temperature === undefined
     trace?.({ ...traceLine, temperature: accept ? temperature : resolved.temperature ?? null })
     if (!accept) {
       // Thinking requests must never carry a temperature. The harness persists
       // the first request's temperature in the session header, so even the
       // default (auto) path has to strip it once thinking is on.
-      if (effort !== 'off') {
+      if (resolved.temperature !== undefined && !sendable) {
         const { temperature: _dropped, ...rest } = resolved
         return rest
       }

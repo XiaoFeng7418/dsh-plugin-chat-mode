@@ -4,6 +4,34 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-11
+
+### Added
+
+- **The filled tones know today's date.** `web-tone`, `concise` and `creative`
+  now open with `今天是 YYYY-MM-DD。` (local date). Granularity is the day only,
+  so the prefix is byte-identical for the whole day and DeepSeek's prefix cache
+  survives; it is rebuilt once per date change. `includeDate: false` turns it
+  off, and `promptMode: empty` / `custom` never receive it.
+
+### Changed
+
+- **`web-tone` reads less like a rulebook.** The prompt no longer limits itself
+  to Chinese or to short answers: answer in the user's language, keep everyday
+  chat short, expand on genuinely complex questions, disagree when you disagree,
+  admit uncertainty, no support-desk voice.
+- **The active pill uses the web app's single blue.** The label is `#4D6BFE`
+  again, matching the border, per an explicit design decision to mirror the web
+  client over the darker AA-tuned label shipped in 0.4.1. The dark theme keeps
+  `#a0b4ff`.
+
+### Fixed
+
+- **Temperature is no longer withheld from a model whose thinking support is
+  unknown.** `auto` / unset effort now sends `temperature` unless the model
+  catalog explicitly says the model cannot think; explicit levels (`low` …
+  `max`) still never carry a temperature, so `/think auto` keeps its default.
+
 ## [0.4.1] - 2026-11-27
 
 ### Changed

@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { apply } from '../src/index.js'
-import { CONCISE_PROMPT, CREATIVE_PROMPT, WEB_TONE_PROMPT } from '../src/prompts.js'
+import { CONCISE_PROMPT, CREATIVE_PROMPT, WEB_TONE_PROMPT, localDate } from '../src/prompts.js'
+
+/** The tone prompt as the plugin renders it: date prefix plus the body. */
+const dated = body => `今天是${localDate()}。${body}`
 
 /**
  * Build a fake preset context that records what the plugin registers.
@@ -154,7 +157,7 @@ test('registers one complete tone section with an agent-aware text function', ()
   assert.equal(sections[0].name, 'chat-mode:prompt')
   assert.equal(sections[0].complete, true)
   assert.equal(typeof sections[0].text, 'function')
-  assert.equal(sectionText(sections, fakeAgent().agent), WEB_TONE_PROMPT)
+  assert.equal(sectionText(sections, fakeAgent().agent), dated(WEB_TONE_PROMPT))
   assert.equal(suppressed(), 1)
 })
 
@@ -167,12 +170,12 @@ test('tone and temperature are per session', () => {
   const h = harness()
   const a = fakeAgent().agent
   const b = fakeAgent().agent
-  assert.equal(sectionText(h.sections, a), WEB_TONE_PROMPT)
+  assert.equal(sectionText(h.sections, a), dated(WEB_TONE_PROMPT))
   h.run('tone', a, 'concise')
-  assert.equal(sectionText(h.sections, a), CONCISE_PROMPT)
-  assert.equal(sectionText(h.sections, b), WEB_TONE_PROMPT)
+  assert.equal(sectionText(h.sections, a), dated(CONCISE_PROMPT))
+  assert.equal(sectionText(h.sections, b), dated(WEB_TONE_PROMPT))
   h.run('tone', b, 'creative')
-  assert.equal(sectionText(h.sections, b), CREATIVE_PROMPT)
+  assert.equal(sectionText(h.sections, b), dated(CREATIVE_PROMPT))
 })
 
 test('a session keeps its tone when the prompt is rendered from another agent wrapper', () => {
@@ -183,9 +186,9 @@ test('a session keeps its tone when the prompt is rendered from another agent wr
   // Commands and the system-prompt callback can be handed different wrapper
   // objects for the same session; the tone must follow the session, not identity.
   const sameSession = fakeAgent({ sessionId: 'session-isolation-a' }).agent
-  assert.equal(sectionText(h.sections, sameSession), CONCISE_PROMPT)
-  assert.equal(sectionText(h.sections, other), WEB_TONE_PROMPT)
-  assert.equal(sectionText(h.sections, first), CONCISE_PROMPT)
+  assert.equal(sectionText(h.sections, sameSession), dated(CONCISE_PROMPT))
+  assert.equal(sectionText(h.sections, other), dated(WEB_TONE_PROMPT))
+  assert.equal(sectionText(h.sections, first), dated(CONCISE_PROMPT))
 })
 
 test('/tone custom requires text and stores it', () => {

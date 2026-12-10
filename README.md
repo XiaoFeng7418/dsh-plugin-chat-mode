@@ -110,6 +110,7 @@ Chat 模式可以直接收图、收文档，不用切到 Standard：
 ```json
 {
   "promptMode": "web-tone",
+  "includeDate": true,
   "temperature": 1.0,
   "defaultThinking": "off"
 }

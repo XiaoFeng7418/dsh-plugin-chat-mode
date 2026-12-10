@@ -29,6 +29,16 @@ Approximate for the same message with empty history:
 
 With `promptMode: "empty"` the `system` field is absent as well.
 
+The three filled tones (`web-tone`, `concise`, `creative`) start with
+
+`Today is YYYY-MM-DD.` Day granularity only: the prefix is byte-identical for
+
+the whole local day, so DeepSeek's prefix cache is not invalidated by the clock
+
+and is rebuilt once per date change. Set `includeDate: false` to drop it;
+
+`promptMode: empty` and `custom` never get it.
+
 ### Engine differences (`rc.1` vs `rc.5`)
 
 | Behaviour | `rc.5` (desktop) | `rc.1` (pinned by DSH Go) |
@@ -64,6 +74,7 @@ With nothing recorded the adapter defaults to `high`, the DeepSeek web client's 
 | --- | --- | --- | --- |
 | `promptMode` | `web-tone`, `empty`, `concise`, `creative`, `custom` | `web-tone` | System-prompt style |
 | `customPrompt` | string | `""` | Used when `promptMode` is `custom` |
+| `includeDate` | `true` / `false` | `true` | Prefixes `web-tone` / `concise` / `creative` with `Today is YYYY-MM-DD.`; never added to `empty` or `custom` |
 | `temperature` | number `0`–`1.5`, or `null` | `1` | Sent only on non-thinking requests; `null` never sends one |
 | `creativeTemperature` | `0`–`1.5` | `1.28` | Used by the `creative` tone while the temperature is `auto` |
 | `webSearch` | `true` / `false` | `false` | Allow web tools by default for new sessions |

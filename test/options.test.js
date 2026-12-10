@@ -19,8 +19,16 @@ import {
   readConfigFile,
   saveConfigFile,
   shouldSendTemperature,
+  thinkingSupportOf,
 } from '../src/options.js'
-import { WEB_TONE_PROMPT, promptFor } from '../src/prompts.js'
+import {
+  CONCISE_PROMPT,
+  CREATIVE_PROMPT,
+  WEB_TONE_PROMPT,
+  localDate,
+  promptFor,
+  promptForTone,
+} from '../src/prompts.js'
 
 function withHome(fn) {
   const home = mkdtempSync(join(tmpdir(), 'chat-mode-test-'))
@@ -100,20 +108,74 @@ test('temperature is only sent for a non-thinking request it has not set itself'
   assert.equal(shouldSendTemperature('off', 1, 0.7), false)
 })
 
+test('a model that states it cannot think gets the default temperature on auto', () => {
+  // `/think auto` and "no effort chosen" are the adapter default. DeepSeek turns
+  // thinking on there, so only an explicitly non-thinking model may receive one.
+  assert.equal(shouldSendTemperature(undefined, 1, undefined, false), true)
+  assert.equal(shouldSendTemperature('auto', 1, undefined, false), true)
+  assert.equal(shouldSendTemperature(null, 1, undefined, false), true)
+  assert.equal(shouldSendTemperature(undefined, 1, undefined, true), false)
+  assert.equal(shouldSendTemperature(undefined, 1, undefined, undefined), false)
+  assert.equal(shouldSendTemperature('auto', 1, undefined, undefined), false)
+  assert.equal(shouldSendTemperature('high', 1, undefined, false), false)
+  assert.equal(shouldSendTemperature('off', 1, undefined, true), true)
+  assert.equal(shouldSendTemperature(undefined, 1, 0.3, false), false)
+})
+
+test('thinking capability is read from the model entry when it is stated', () => {
+  assert.equal(thinkingSupportOf({ supportsThinking: true }), true)
+  assert.equal(thinkingSupportOf({ supportsThinking: false }), false)
+  assert.equal(thinkingSupportOf({ supportsReasoning: false }), false)
+  assert.equal(thinkingSupportOf({ capabilities: { thinking: false } }), false)
+  assert.equal(thinkingSupportOf({ capabilities: { reasoning: true } }), true)
+  assert.equal(thinkingSupportOf({ reasoningEfforts: ['low', 'high'] }), true)
+  assert.equal(thinkingSupportOf({ reasoningEfforts: [] }), false)
+  assert.equal(thinkingSupportOf({ capabilities: { reasoningEfforts: [] } }), false)
+  // Unknown shapes stay unknown instead of being read as "cannot think".
+  assert.equal(thinkingSupportOf({ provider: 'deepseek', model: 'deepseek-flash' }), undefined)
+  assert.equal(thinkingSupportOf(undefined), undefined)
+  assert.equal(thinkingSupportOf(null), undefined)
+})
+
 test('prompt modes resolve to the tone prompt, the custom text or nothing', () => {
-  assert.equal(promptFor({ promptMode: 'web-tone', customPrompt: '' }), WEB_TONE_PROMPT)
+  const today = localDate()
+  assert.equal(promptFor({ promptMode: 'web-tone', customPrompt: '' }), `今天是${today}。${WEB_TONE_PROMPT}`)
+  assert.equal(promptFor({ promptMode: 'web-tone', customPrompt: '', includeDate: false }), WEB_TONE_PROMPT)
   assert.equal(promptFor({ promptMode: 'empty', customPrompt: 'ignored' }), '')
   assert.equal(promptFor({ promptMode: 'custom', customPrompt: '  Hi.  ' }), 'Hi.')
   assert.equal(promptFor({ promptMode: 'custom', customPrompt: '   ' }), '')
 })
 
+test('the date prefix is day-granular, local and never added to empty/custom', () => {
+  assert.match(localDate(new Date(2026, 11, 10, 23, 59, 58)), /^2026-12-10$/)
+  assert.equal(localDate(new Date(2026, 0, 1, 0, 0, 1)), '2026-01-01')
+  assert.equal(
+    promptForTone({ tone: 'web-tone', customPrompt: '', date: '2026-12-10' }),
+    `今天是2026-12-10。${WEB_TONE_PROMPT}`,
+  )
+  assert.doesNotMatch(promptForTone({ tone: 'web-tone', customPrompt: '', date: '2026-12-10' }), /\d{2}:\d{2}/)
+  assert.equal(promptForTone({ tone: 'empty', customPrompt: '', date: '2026-12-10' }), '')
+  assert.equal(promptForTone({ tone: 'custom', customPrompt: 'Hi.', date: '2026-12-10' }), 'Hi.')
+  assert.equal(
+    promptForTone({ tone: 'concise', customPrompt: '', date: '2026-12-10' }),
+    `今天是2026-12-10。${CONCISE_PROMPT}`,
+  )
+  assert.equal(
+    promptForTone({ tone: 'creative', customPrompt: '', date: '2026-12-10' }),
+    `今天是2026-12-10。${CREATIVE_PROMPT}`,
+  )
+  assert.equal(promptForTone({ tone: 'concise', customPrompt: '', includeDate: false }), CONCISE_PROMPT)
+})
+
 test('the shipped tone prompt stays short enough to be cheaper than one tool schema', () => {
   // 中文没有空格，按字符数做上限；DeepSeek 分词下 1 个常用汉字约 1 token，
-  // 因此 90 字天然落在 80 tokens 的目标附近，并留出标点余量。
-  assert.ok(WEB_TONE_PROMPT.length <= 90, `tone prompt has ${WEB_TONE_PROMPT.length} characters`)
+  // 因此含日期前缀后 100 字仍落在 80 tokens 的目标附近，并留出标点余量。
+  const composed = promptForTone({ tone: 'web-tone', customPrompt: '', date: '2026-12-10' })
+  assert.ok(composed.length <= 100, `tone prompt has ${composed.length} characters`)
   assert.ok(!WEB_TONE_PROMPT.includes('\n'), 'tone prompt stays on one line')
   assert.match(WEB_TONE_PROMPT, /用用户提问的语言回答/, 'tone prompt follows the user language')
   assert.match(WEB_TONE_PROMPT, /客服腔/, 'tone prompt rules out canned service phrasing')
+  assert.match(WEB_TONE_PROMPT, /复杂问题/, 'tone prompt leaves room for long answers')
 })
 
 test('web search provider defaults to the isolated official channel', () => {
