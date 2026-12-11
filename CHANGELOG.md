@@ -27,10 +27,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- **Temperature is no longer withheld from a model whose thinking support is
-  unknown.** `auto` / unset effort now sends `temperature` unless the model
-  catalog explicitly says the model cannot think; explicit levels (`low` …
-  `max`) still never carry a temperature, so `/think auto` keeps its default.
+- **Temperature is no longer withheld when the model reports it cannot think.**
+  On `auto` / unset effort, `temperature` is sent only when the model catalog
+  explicitly says the model has no thinking mode (`supportsThinking === false`);
+  an unknown capability keeps the strict rule and sends nothing, and explicit
+  levels (`low` … `max`) never carry a temperature, so `/think auto` keeps its
+  default.
 
 ## [0.4.1] - 2026-11-27
 
