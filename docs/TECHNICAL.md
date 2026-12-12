@@ -6,14 +6,14 @@
 
 ## 工作原理
 
-- **模式就是 preset 行**：`cordis.patch.yml` 插入 `preset-chat` 行（`@deepseek-ai/dsh-agent-preset`，`config.id: chat`），它的 `plugins` 就是该模式的全部子插件——不列任何 `tool-*` 行，所以预设本身不声明工具。
+- **模式就是 preset 行**：`cordis.patch.yml` 插入 `preset-chat-mode` 行（`@deepseek-ai/dsh-agent-preset`，`config.id: chat-mode`），它的 `plugins` 就是该模式的全部子插件——不列任何 `tool-*` 行，所以预设本身不声明工具。
 - **系统提示整体替换**：`chat-mode` 行注册一个 `complete: true` 的 system-prompt section，`assemble()` 之后它成为唯一的 section，Harness 身份、工程规范、persona 段落全部被丢弃。`text` 是个函数，按 `context.agent` 读取会话状态，所以同一个 section 能给不同会话不同语气。`empty` 档的文本为空，序列化时 `system` 字段直接消失。
 - **环境快照**：调用 `suppressRuntimeContext()`，OS / Git / cwd / 文件树上下文不再进入提示词。其他插件以 **user 消息**方式注入的内容（工作目录 reminder、记忆插件提示块）不受影响，仍会出现在上下文里。
 - **零工具是两层保证**：预设不声明工具只解决「本模式自己的工具」；部署级插件（agent-teams、MCP、记忆、检索等）注册的**全局**工具必须由插件在 preset scope 上 `tools.restrict({ deny })` 掩蔽，并在每个 agent 的首步再掩蔽一次，防止插件延迟注册。掩蔽名单会排除本模式自己的 `web_search` / `web_fetch`。
 - **温度**：`agent/request` waterfall 里给调用配置补 `temperature`。仅非思考请求发送；思考开启时即使配置里 pin 了温度也会被剔除。该钩子在上游已标记 deprecated（每次请求的控制项「没有替代 API」），未来若被移除，这个选项会静默失效但不会中断聊天。
 - **压缩**：preset 内挂标准 `compaction-basic` 后端，只在上下文压力下触发，普通轮次不往系统提示里加内容。
-- **不改默认预设**：新增 Loader / preset id（`preset-chat` / `chat`），不覆写 `standard` / `ptc` / `minimal` 等既有行——Cordis patch 对同名 id 是整块替换，所以这里坚持用新 id。
-- **安装不动 `node_modules`**：`dsh plugin add` 把包写进 profile 依赖与 `dsh.profile.bundles`，bundle 的 `dsh.bundle.patch` 指向 `cordis.patch.yml`，Loader 启动时插入 `preset-chat` 行。
+- **不改默认预设**：新增 Loader / preset id（`preset-chat-mode` / `chat-mode`），不覆写 `standard` / `ptc` / `minimal` 等既有行——Cordis patch 对同名 id 是整块替换，所以这里坚持用新 id。
+- **安装不动 `node_modules`**：`dsh plugin add` 把包写进 profile 依赖与 `dsh.profile.bundles`，bundle 的 `dsh.bundle.patch` 指向 `cordis.patch.yml`，Loader 启动时插入 `preset-chat-mode` 行。
 
 ## 请求体形态
 
@@ -37,15 +37,25 @@
 
 `promptMode: empty` 与 `custom` 永远不加日期。
 
-### 引擎版本差异（`rc.1` vs `rc.5`）
+### 引擎版本差异（`rc.1` / `rc.5` / `0.3`）
 
-| 现象 | `rc.5`（桌面） | `rc.1`（DSH Go 固定版本） |
-| --- | --- | --- |
-| 无工具时的请求体 | 仍有空 `"tools": []`（约 15 字节、不含 schema，`dsh-llm` 层产生，插件无法移除） | 同上 |
-| 全局工具掩蔽 | 生效 | 生效 |
-| `agent-teams` 的 9 个工具 | 全局注册，可被 `tools.restrict` 移除 | 注册在**每个 agent 自己的 scope**，`tools.restrict` 按设计只作用于全局，无法移除 |
-| `agent/inbox/claimed` | 正常派发 | **不派发**；v0.2.0 的会话覆盖与默认非思考改走 `pre-step` / `request`，因此不依赖它 |
-| 短会话输入 | 约 1.9K tokens | 约 3.9K tokens（残留 scoped 工具与其他插件注入的上下文） |
+| 现象 | `rc.5`（桌面） | `rc.1`（DSH Go 固定版本） | `0.3`（`dsh-v0.3.0-alpha.1` 及以后） |
+| --- | --- | --- | --- |
+| 无工具时的请求体 | 仍有空 `"tools": []`（约 15 字节、不含 schema，`dsh-llm` 层产生，插件无法移除） | 同上 | 同上 |
+| 全局工具掩蔽 | `allow` 收紧到本模式自己的两个工具 | 同左 | 预设作用域本来就不可能 `allow` 自己的名字（引擎会校验「继承层名单」），因此这条路径失败后改走 **deny 枚举**，逐名 `deny` 非本模式的工具 |
+| 工具枚举 | `tools.definitions()` | 无（只能 `allow`） | `tools.definitions()` 被移除，改用 `tools.getAll()` |
+| `register` 的 `when` 选项 | 支持 | 不支持（恒定注册，靠 `allow` 隐藏） | 不支持（同 rc.1） |
+| `agent-teams` 的 9 个工具 | 全局注册，可被 `tools.restrict` 移除 | 注册在**每个 agent 自己的 scope**，`tools.restrict` 按设计只作用于全局，无法移除 | 同 rc.1 |
+| `agent/inbox/claimed` | 正常派发 | **不派发**；v0.2.0 的会话覆盖与默认非思考改走 `pre-step` / `request`，因此不依赖它 | 仍派发 |
+| 短会话输入 | 约 1.9K tokens | 约 3.9K tokens（残留 scoped 工具与其他插件注入的上下文） | 约 1.9K tokens |
+
+插件三档共用一条掩蔽链：先 `restrict({ allow })`；失败且允许空列表时用 `restrict({ allow: [] })`；再失败就枚举当前可见工具（`definitions()` → `getAll()`）并 `deny` 掉不属于本模式的名字，`run_code` 永远不进名单（引擎拒绝）。`agent/request` 只读不改 `provider` / `model` / `reasoningEffort`。
+
+### 与官方 `chat` 预设共存
+
+DSH 0.3 自带一个「聊天模式」：`packages/bundle/web-app/presets/chat.patch.yml` 注入 Loader 行 `preset-chat`、preset id `chat`，其 plugins 为 `persona`（品牌前缀 + 关闭运行时上下文）、`latest-reminder`（日期以 user 角色 `<system-reminder>` 注入）、`tool-web`（搜索/抓取按可用性挂载）、`compaction-basic`。它面向「导入的 DeepSeek 账号会话」，普通 API Key 或第三方模型同样可选，但与官方 Web 端的工具集对齐（有搜索/抓取工具）。
+
+`agent-preset-registry` 的 `register()` 对重复 preset id 直接抛错，所以本插件从 v0.6.0 起使用 Loader 行 `preset-chat-mode`、preset id `chat-mode`、显示名 `Chat Mode（轻量增强）`，可与官方 `chat` 同时安装。
 
 ## 思考档位映射
 
@@ -108,7 +118,7 @@ effort = options.reasoningEffort
 - 挂载点：`ctx.slots.inject('conversation.input.right', () => ctx.slots.register({ name, id, order, inject(sessionId) { … } }, Component))`；`inject` 是拿会话级数据的入口。
 - 「深度思考」读 `modelDirectories.directoryFor(sessionId).store`（与顶部模型胶囊同一 store，天然双向同步），点击走 `directory.select({ …, reasoningEffort })`。
 - 「联网」走 `ctx.remote.commands.execute(sessionId, '/web on' | '/web off', [])`，等价于本地命令、不产生模型请求；同时用 `localStorage` 记住开关意图，因为宿主没有把「本会话是否放行联网」投影给客户端。
-- 用 `sessions.binding(id).session.projections.faceOf('agentPreset')` 判断当前 preset，仅 `chat` 时渲染；其它模式返回 `null`，不污染工作模式。
+- 用 `sessions.binding(id).session.projections.faceOf('agentPreset')` 判断当前 preset，仅 `chat-mode` 时渲染；其它模式返回 `null`，不污染工作模式。
 
 已知差异：如果同一个会话在另一个客户端里执行了 `/web on|off`，本按钮要到下一次 `command/executed` 或重开页面才同步；`thinking` 则始终与模型 store 同步。
 
@@ -149,3 +159,4 @@ pnpm test            # node:test
 ```
 
 改完重新挂载即可生效：`dsh plugin --profile <name> add /绝对路径/dsh-plugin-chat-mode`。桌面端同一路径重装会提示重启；换一个新目录安装可以让运行中的应用重新加载。
+

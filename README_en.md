@@ -40,7 +40,11 @@ github:XiaoFeng7418/dsh-plugin-chat-mode
 dsh plugin --profile <profile> add github:XiaoFeng7418/dsh-plugin-chat-mode
 ```
 
-Then start a new chat and pick **Chat (lightweight)** in the mode switcher.
+Then start a new chat and pick **Chat Mode (lightweight+)** in the mode switcher.
+
+> **Upgrading from v0.5.0 or earlier (v0.6.0+)**: DSH 0.3 ships its own chat preset with the id `chat` and the loader row `preset-chat`, and the preset registry throws on a duplicate id. This plugin therefore uses **preset id `chat-mode`**, loader row `preset-chat-mode` and the display name **Chat Mode (lightweight+)** so both can be installed. Re-install the plugin once after upgrading (or use *Check for updates*); existing `chat` sessions are not migrated automatically — just pick the mode again in a new chat. With v0.5.0 installed next to the official chat preset, whichever is installed second fails on the duplicate preset id.
+
+> **Compatibility**: `0.2.2-rc.1` (pinned by DSH Go), `0.2.2-rc.5` (desktop) and `0.3.0` are all supported; on `0.3` the tool mask automatically switches to a `deny` enumeration (see `docs/TECHNICAL_en.md`).
 
 <details>
 <summary>Other install paths (release tarball / pinned version / local checkout)</summary>
@@ -77,7 +81,7 @@ Switches live in memory for the current session only; a DSH restart falls back t
 
 ### Composer toggles (v0.3.0, motion refreshed in v0.4.1)
 
-In **Chat (lightweight)** mode two switches appear to the right of the composer, the same way the web client does it:
+In **Chat Mode (lightweight+)** mode two switches appear to the right of the composer, the same way the web client does it:
 
 - **Think**: highlighted while the level is `low` / `high` / `max`; a click flips between `off` and `high`;
 - **Web**: the button for `/web on` / `/web off`; only then are the two web tools offered.
@@ -98,7 +102,7 @@ With no attachment the request stays at `toolCount: 0`, and the allow list is bo
 ## On DSH Go (Android)
 
 1. In the web UI open **Plugins → +**, enter `github:XiaoFeng7418/dsh-plugin-chat-mode` (or a release tarball / a local directory on the phone), install, then tap "enable".
-2. The native UI only offers DSH Go's own modes; tap **Switch to web interface** in the sidebar and pick **Chat (lightweight)** in the new-session mode picker.
+2. The native UI only offers DSH Go's own modes; tap **Switch to web interface** in the sidebar and pick **Chat Mode (lightweight+)** in the new-session mode picker.
 3. For casual chat you can temporarily disable **`agent-teams`** in the plugin manager to drop its extra tools and context. Web search was verified on-device (app 1.1.0 / 1.2.0, bundled engine `0.2.2-rc.1`): `/web on` adds about **+455 input tokens** and uses `deepseek-official` server search, billed as model tokens only.
 
 See [TECHNICAL_en](docs/TECHNICAL_en.md) for details and known differences.
@@ -133,3 +137,4 @@ Re-mount after changes: `dsh plugin --profile <name> add /absolute/path/to/dsh-p
 ## Credits and license
 
 Preset/bundle conventions, `tools.restrict` and the `agent/request` hook come from [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness); request-shape conventions were informed by [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo). Code is [MIT](LICENSE).
+

@@ -6,14 +6,14 @@ For readers who want the implementation details, want to explain a difference, o
 
 ## How it works
 
-- **A mode is a preset row.** `cordis.patch.yml` inserts `preset-chat` (`@deepseek-ai/dsh-agent-preset`, `config.id: chat`). Its `plugins` list is everything the mode runs: it lists no `tool-*` rows, so the preset itself declares no tools.
+- **A mode is a preset row.** `cordis.patch.yml` inserts `preset-chat-mode` (`@deepseek-ai/dsh-agent-preset`, `config.id: chat-mode`). Its `plugins` list is everything the mode runs: it lists no `tool-*` rows, so the preset itself declares no tools.
 - **The system prompt is replaced wholesale.** The `chat-mode` row registers a `complete: true` system-prompt section; after `assemble()` it becomes the only section, so the harness identity, engineering rules and persona paragraphs are all dropped. Its `text` is a function that reads session state from `context.agent`, which is how one section serves different tones per session. In the `empty` tone the text is `''`, and the serialized `system` field disappears entirely.
 - **Environment snapshot.** `suppressRuntimeContext()` drops OS / git / cwd / file-tree context. Content that other plugins inject as **user messages** (workspace reminders, memory blocks) is outside this plugin's reach and still appears.
 - **Zero tools is enforced twice.** Not declaring tools only removes the preset's own tools. Tools registered **globally** by deployment plugins (agent-teams, MCP, memory, retrieval) are masked at the preset scope with `tools.restrict({ deny })`, and masked again on each agent's first step for tools registered later. The deny list excludes this mode's own `web_search` / `web_fetch`.
 - **Temperature.** The `agent/request` waterfall adds `temperature` to the resolved call config. It is only sent on non-thinking requests; when thinking is on it is stripped even if a temperature was pinned. That hook is marked deprecated upstream ("no replacement API" for per-request controls); if a future release removes it the option silently becomes a no-op instead of breaking chat.
 - **Compaction.** The preset mounts the standard `compaction-basic` backend; it only runs under context pressure and never adds text to ordinary turns.
-- **No default preset is modified.** New loader/preset ids (`preset-chat` / `chat`) are used because a Cordis patch replaces a same-id row wholesale rather than merging.
-- **Install touches no `node_modules`.** `dsh plugin add` records the package in the profile dependencies and `dsh.profile.bundles`; the bundle's `dsh.bundle.patch` points at `cordis.patch.yml`, and the loader inserts the `preset-chat` row at startup.
+- **No default preset is modified.** New loader/preset ids (`preset-chat-mode` / `chat-mode`) are used because a Cordis patch replaces a same-id row wholesale rather than merging.
+- **Install touches no `node_modules`.** `dsh plugin add` records the package in the profile dependencies and `dsh.profile.bundles`; the bundle's `dsh.bundle.patch` points at `cordis.patch.yml`, and the loader inserts the `preset-chat-mode` row at startup.
 
 ## Request shape
 
@@ -39,15 +39,25 @@ and is rebuilt once per date change. Set `includeDate: false` to drop it;
 
 `promptMode: empty` and `custom` never get it.
 
-### Engine differences (`rc.1` vs `rc.5`)
+### Engine differences (`rc.1` / `rc.5` / `0.3`)
 
-| Behaviour | `rc.5` (desktop) | `rc.1` (pinned by DSH Go) |
-| --- | --- | --- |
-| Body with no tools | still emits an empty `"tools": []` (about 15 bytes, no schemas — produced by the engine's `dsh-llm` layer, not removable by a plugin) | same |
-| Global tool mask | works | works |
-| `agent-teams`' nine tools | registered globally, so `tools.restrict` removes them | registered on **each agent's own scope**; `tools.restrict` only affects global registrations by design, so they stay |
-| `agent/inbox/claimed` | dispatched normally | **not dispatched**; v0.2.0 routes session overrides and the default non-thinking turn through `pre-step` / `request`, so it does not depend on it |
-| Short-turn input | ~1.9K tokens | ~3.9K tokens (leftover scoped tools plus context injected by other plugins) |
+| Behaviour | `rc.5` (desktop) | `rc.1` (pinned by DSH Go) | `0.3` (`dsh-v0.3.0-alpha.1` and later) |
+| --- | --- | --- | --- |
+| Body with no tools | still emits an empty `"tools": []` (about 15 bytes, no schemas — produced by the engine's `dsh-llm` layer, not removable by a plugin) | same | same |
+| Global tool mask | `allow` narrowed to this mode's own two tools | as left | a preset scope can never `allow` its own names (the engine validates against the *inherited* list), so that path fails and the mask falls back to **deny enumeration**, denying every non-chat tool by name |
+| Tool enumeration | `tools.definitions()` | none (allow only) | `definitions()` was removed in favour of `tools.getAll()` |
+| `when` on `register` | supported | unsupported (registered unconditionally, hidden by `allow`) | unsupported (same as rc.1) |
+| `agent-teams`' nine tools | registered globally, so `tools.restrict` removes them | registered on **each agent's own scope**; `tools.restrict` only affects global registrations by design, so they stay | same as rc.1 |
+| `agent/inbox/claimed` | dispatched normally | **not dispatched**; v0.2.0 routes session overrides and the default non-thinking turn through `pre-step` / `request`, so it does not depend on it | still dispatched |
+| Short-turn input | ~1.9K tokens | ~3.9K tokens (leftover scoped tools plus context injected by other plugins) | ~1.9K tokens |
+
+One masking chain covers all three: `restrict({ allow })` first; if that fails and an empty list is acceptable, `restrict({ allow: [] })`; if that also fails, enumerate what the scope can see (`definitions()` then `getAll()`) and `deny` every name that is not ours. `run_code` never enters either list because the engine rejects it. `agent/request` reads, and never rewrites, `provider` / `model` / `reasoningEffort`.
+
+### Coexisting with the official `chat` preset
+
+DSH 0.3 ships its own chat mode: `packages/bundle/web-app/presets/chat.patch.yml` inserts the loader row `preset-chat` with preset id `chat`, and its plugins are `persona` (brand prefix, runtime context suppressed), `latest-reminder` (the date arrives as a user-role `<system-reminder>`), `tool-web` (search and fetch mounted when available) and `compaction-basic`. It targets imported DeepSeek account conversations but is selectable with an API key or a third-party model too — it just keeps the web tool set.
+
+`agent-preset-registry.register()` throws on a duplicate preset id, so since v0.6.0 this plugin uses loader row `preset-chat-mode`, preset id `chat-mode` and the display name `Chat Mode (lightweight+)`, and can be installed next to the official `chat`.
 
 ## Thinking-level mapping
 
@@ -110,7 +120,7 @@ Implementation notes:
 - Mount point: `ctx.slots.inject('conversation.input.right', () => ctx.slots.register({ name, id, order, inject(sessionId) { … } }, Component))`; `inject` is how a slot component receives session data.
 - **Think** reads `modelDirectories.directoryFor(sessionId).store` — the same store as the model chip, hence the two stay in sync — and clicks go through `directory.select({ …, reasoningEffort })`.
 - **Web** runs `ctx.remote.commands.execute(sessionId, '/web on' | '/web off', [])`, i.e. the local command, so a click never costs a model request. The button also remembers the intent in `localStorage`, because the host does not project "web allowed for this session" to the client.
-- The component renders only while `sessions.binding(id).session.projections.faceOf('agentPreset')` is `chat`; other presets get `null`, so work modes keep their composer.
+- The component renders only while `sessions.binding(id).session.projections.faceOf('agentPreset')` is `chat-mode`; other presets get `null`, so work modes keep their composer.
 
 Known gap: if another client runs `/web on|off` in the same session, this button catches up on the next `command/executed` or page reload; thinking always tracks the model store.
 
@@ -151,3 +161,4 @@ pnpm test            # node:test
 ```
 
 Re-mount after changes: `dsh plugin --profile <name> add /absolute/path/to/dsh-plugin-chat-mode`. Re-installing the same path in the desktop app asks for a restart; installing from a fresh directory reloads the running app.
+

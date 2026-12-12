@@ -4,6 +4,36 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-12
+
+### Changed
+
+- **The preset now spells its own id.** DSH `0.3.0` ships an official chat preset
+  (`preset-chat` / `chat`), and `agent-preset-registry` throws on a duplicate
+  preset id, so this plugin moves to loader row `preset-chat-mode`, preset id
+  `chat-mode` and the display name **Chat Mode（轻量增强）/ Chat Mode
+  (lightweight+)**. The official preset stays untouched and both can be
+  installed side by side. Sessions created with an older `chat` preset are not
+  migrated automatically.
+
+### Added
+
+- **DSH `0.3.0` engine support.** Tool masking now tries `allow` first, then an
+  empty `allow`, and finally enumerates the visible tools (`tools.definitions()`
+  on `0.2.2`, `tools.getAll()` on `0.3`) and denies everything outside this mode
+  — the 0.3 engine validates an `allow` list against *inherited* names, so a
+  preset scope can no longer allow its own chat tools. `run_code` is always
+  excluded because the engine rejects it. `0.2.2-rc.1`, `0.2.2-rc.5` and `0.3.0`
+  are covered by the same chain, with unit tests for each engine shape.
+- **The technical notes document the official chat preset** (`persona` with the
+  brand prefix and no runtime context, `latest-reminder`, `tool-web`,
+  `compaction-basic`) and the id-collision rule.
+
+### Fixed
+
+- `README` upgrade notes now explain the reinstall requirement and the
+  duplicate-id failure mode of `0.5.0` next to the official preset.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

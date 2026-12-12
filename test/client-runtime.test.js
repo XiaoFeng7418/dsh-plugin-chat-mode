@@ -188,7 +188,7 @@ function fixture(rememberedWeb = () => undefined) {
   const selections = []
   /** @type {Function} */
   let executed = () => {}
-  const presetStore = store('chat')
+  const presetStore = store('chat-mode')
   const directoryStore = store({ current: { provider: 'provider', model: 'model', reasoningEffort: 'off' } })
   const webState = new Map()
   const props = {
@@ -505,7 +505,7 @@ test('model and command updates still synchronize, while non-Chat presets render
   h.props.presetStore.set('standard')
   h.view.render()
   assert.equal(h.view.value, null)
-  h.props.presetStore.set('chat')
+  h.props.presetStore.set('chat-mode')
   const restored = h.view.render()
   assert.ok(restored)
   for (const button of restored.children) assert.equal(button.props.turn, null)
@@ -539,3 +539,4 @@ test('clicking the actual Toggle suppresses its tooltip through asynchronous rej
   h.view.unmount()
   assert.equal(h.tips().length, 0)
 })
+

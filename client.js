@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
 
-    const CHAT_PRESET = 'chat'
+    const CHAT_PRESET = 'chat-mode'
     const STYLE_ID = 'chat-mode-toggles-styles'
 
     /**
@@ -803,3 +803,4 @@ window.__ModuleLoader__.load({
     }
   },
 })
+

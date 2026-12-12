@@ -1,9 +1,14 @@
 # dsh-plugin-chat-mode
 #
-# Inserts one self-contained agent preset (`chat`) that the Web / Desktop mode
-# switcher lists next to Standard, PTC, Minimal and Creator. It never touches
-# those presets: the loader row id and the preset id below are both new, so an
-# unrelated preset with the same config is impossible.
+# Inserts one self-contained agent preset (`chat-mode`) that the Web / Desktop
+# mode switcher lists next to Standard, PTC, Minimal and Creator. It never
+# touches those presets: the loader row id and the preset id below are both new,
+# so an unrelated preset with the same config is impossible.
+#
+# DSH 0.3 ships its own imported-conversation preset with the id `chat` and the
+# loader row `preset-chat`, and the preset registry throws on a duplicate id.
+# This bundle therefore uses `chat-mode` / `preset-chat-mode`, which keeps both
+# presets installable side by side.
 #
 # A preset's `plugins` array is the complete agent tree for that mode. This one
 # declares no `tool-*` rows at all, which is why a chat request carries no tool
@@ -20,12 +25,12 @@
       name: dsh-plugin-chat-mode
       config:
         clientOnly: true
-    - id: preset-chat
+    - id: preset-chat-mode
       name: '@deepseek-ai/dsh-agent-preset'
       config:
-        id: chat
-        name: Chat（轻量对话）
-        description: 无工具、无工作流提示词、无环境快照的日常聊天模式。
+        id: chat-mode
+        name: Chat Mode（轻量增强）
+        description: 无工具、无工作流提示词、无环境快照的日常聊天模式（支持识图与文本/Word 附件）。
         order: 4
         plugins:
           - id: chat-mode

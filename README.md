@@ -40,7 +40,11 @@ github:XiaoFeng7418/dsh-plugin-chat-mode
 dsh plugin --profile <profile> add github:XiaoFeng7418/dsh-plugin-chat-mode
 ```
 
-安装后打开新会话，在模式选择器里选 **Chat（轻量对话）**。
+安装后打开新会话，在模式选择器里选 **Chat Mode（轻量增强）**。
+
+> **从 v0.5.0 及更早版本升级（v0.6.0 起）**：DSH 0.3 自带一个同名的「聊天模式」预设（preset id `chat`、Loader 行 `preset-chat`），而预设注册表对重复 id 直接报错。本插件因此改用 **preset id `chat-mode`**、Loader 行 `preset-chat-mode`、显示名 **Chat Mode（轻量增强）**，可与官方版并存。升级后请重新安装一次插件（或用桌面端「检查更新」），已有的 `chat` 会话不会自动迁移——在新会话里重选该模式即可；v0.5.0 与官方「聊天模式」共存时，后安装的那个会因 preset id 重复而装不上。
+
+> **兼容性**：`0.2.2-rc.1`（DSH Go 固定版本）、`0.2.2-rc.5`（桌面）与 `0.3.0` 均受支持；`0.3` 上工具掩蔽自动切换到 `deny` 枚举方案（详见 `docs/TECHNICAL.md`）。
 
 <details>
 <summary>其他安装方式（Release tgz / 固定版本 / 本地目录调试）</summary>
@@ -77,7 +81,7 @@ dsh plugin --profile <profile> add /绝对路径/dsh-plugin-chat-mode
 
 ### 输入框按钮（v0.3.0，动效见 v0.4.1）
 
-在 **Chat（轻量对话）** 模式下，输入框右侧还会出现两个和网页端一致的开关：
+在 **Chat Mode（轻量增强）** 模式下，输入框右侧还会出现两个和网页端一致的开关：
 
 - **深度思考**：当前档位为 `low` / `high` / `max` 时高亮，点一下在 `off` 与 `high` 之间切换；
 - **联网**：对应 `/web on` / `/web off`，开启时才多出两个联网工具。
@@ -98,7 +102,7 @@ Chat 模式可以直接收图、收文档，不用切到 Standard：
 ## 在 DSH Go（安卓）上用
 
 1. 网页界面的 **插件 → +** 里填 `github:XiaoFeng7418/dsh-plugin-chat-mode`（或 Release `.tgz`、手机上的本地目录），安装后点「立即启用」。
-2. 原生界面只有 DSH Go 自己的「工作 / 伙伴小屋 / 酒馆」，不显示 DSH 模式；点侧栏 **切换到网页界面**，在新会话页的模式选择器里选 **Chat（轻量对话）**。
+2. 原生界面只有 DSH Go 自己的「工作 / 伙伴小屋 / 酒馆」，不显示 DSH 模式；点侧栏 **切换到网页界面**，在新会话页的模式选择器里选 **Chat Mode（轻量增强）**。
 3. 轻聊不需要多智能体时，可在插件管理里**暂时停用 `agent-teams`**，减少它注册的工具与上下文。联网搜索已在实机验证（App 1.1.0 / 1.2.0，内置引擎 `0.2.2-rc.1`）：`/web on` 后约 +455 input tokens，走 `deepseek-official` 只计模型 token。
 
 细节与已知差异见 [技术说明](docs/TECHNICAL.md)。
@@ -133,3 +137,4 @@ pnpm test
 ## 致谢与许可
 
 插件机制、preset、`tools.restrict`、`agent/request` 钩子来自 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)；纯对话请求构造与思考模式开关的习惯参考了 [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo)。代码以 [MIT](LICENSE) 许可。
+

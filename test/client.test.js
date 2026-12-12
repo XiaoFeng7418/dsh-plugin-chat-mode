@@ -41,7 +41,7 @@ test('registration, Chat gating and the existing state transports are preserved'
   assert.match(read('src/index.js'), /clientOnly/)
   assert.match(client, /conversation\.input\.right/)
   assert.match(client, /preset !== CHAT_PRESET\) return null/)
-  assert.match(client, /const CHAT_PRESET = 'chat'/)
+  assert.match(client, /const CHAT_PRESET = 'chat-mode'/)
   assert.match(client, /directoryStore: directory\.store/)
   assert.match(client, /select: \(selection\) => directory\.select\(selection\)/)
   assert.match(client, /remote\.commands\.execute\(sessionId, line, \[\]\)/)
@@ -241,3 +241,4 @@ test('tooltip styling escapes the composer and keeps the product copy', () => {
   assert.match(client, /先思考后回答，解决推理问题/)
   assert.match(client, /按需搜索网页/)
 })
+

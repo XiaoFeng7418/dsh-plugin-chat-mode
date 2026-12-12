@@ -13,7 +13,7 @@ const dated = body => `今天是${localDate()}。${body}`
  * Build a fake preset context that records what the plugin registers.
  *
  * @param {Record<string, unknown>} [config]
- * @param {{ traceFile?: string, presetNames?: string[], rejectPresetAllow?: boolean, rejectPresetBatch?: boolean, presetDefinitionsThrows?: boolean }} [extra]
+ * @param {{ traceFile?: string, presetNames?: string[], rejectPresetAllow?: boolean, rejectPresetBatch?: boolean, presetDefinitionsThrows?: boolean, presetGetAllOnly?: boolean, presetGetAllNames?: string[], presetOwnNamesUnknown?: boolean }} [extra]
  */
 function harness(config = {}, extra = {}) {
   /** @type {Array<any>} */
@@ -58,14 +58,19 @@ function harness(config = {}, extra = {}) {
       },
     },
     tools: {
-      definitions: () => {
-        if (extra.presetDefinitionsThrows === true) throw new Error('tools service not ready')
-        return presetNames.map((name) => ({ name }))
-      },
+      ...(extra.presetGetAllOnly === true ? {} : {
+        definitions: () => {
+          if (extra.presetDefinitionsThrows === true) throw new Error('tools service not ready')
+          return presetNames.map((name) => ({ name }))
+        },
+      }),
+      getAll: () => (extra.presetGetAllNames ?? presetNames).map((name) => ({ name })),
       restrict: (filter) => {
         if (extra.presetDefinitionsThrows === true) throw new Error('tools service not ready')
         if (extra.rejectPresetAllow === true && filter.allow !== undefined) throw new Error('allow not supported')
+        if (extra.presetOwnNamesUnknown === true && filter.allow !== undefined) throw new Error('tools.restrict() names unknown inherited tool')
         if (extra.rejectPresetBatch === true && (filter.deny?.length ?? 0) > 1) throw new Error('reserved name')
+        if (filter.deny?.includes('run_code') === true) throw new Error('reserved PTC program entry')
         presetRestrictions.push(filter)
         return () => {}
       },
@@ -102,9 +107,9 @@ function harness(config = {}, extra = {}) {
 let agentCounter = 0
 
 /**
- * @param {{ provider?: string, model?: string, reasoningEffort?: string, names?: string[], rejectBatch?: boolean, rejectAllow?: boolean, sessionId?: string, definitionsThrows?: boolean }} [options]
+ * @param {{ provider?: string, model?: string, reasoningEffort?: string, names?: string[], rejectBatch?: boolean, rejectAllow?: boolean, sessionId?: string, definitionsThrows?: boolean, getAll?: string[] }} [options]
  */
-function fakeAgent({ provider = 'deepseek-account', model = 'deepseek-flash', reasoningEffort, names = [], rejectBatch = false, rejectAllow = false, sessionId = `session-test-${++agentCounter}`, definitionsThrows = false } = {}) {
+function fakeAgent({ provider = 'deepseek-account', model = 'deepseek-flash', reasoningEffort, names = [], rejectBatch = false, rejectAllow = false, sessionId = `session-test-${++agentCounter}`, definitionsThrows = false, getAll } = {}) {
   const selections = []
   /** @type {Array<{ deny?: readonly string[], allow?: readonly string[] }>} */
   const restrictions = []
@@ -123,13 +128,16 @@ function fakeAgent({ provider = 'deepseek-account', model = 'deepseek-flash', re
     },
     ctx: {
       tools: {
-        definitions: () => {
-          if (definitionsThrows) throw new Error('tools service not ready')
-          return names.map((name) => ({ name }))
-        },
+        ...(getAll === undefined ? {
+          definitions: () => {
+            if (definitionsThrows) throw new Error('tools service not ready')
+            return names.map((name) => ({ name }))
+          },
+        } : { getAll: () => getAll.map((name) => ({ name })) }),
         restrict: (filter) => {
           if (definitionsThrows) throw new Error('tools service not ready')
           if (rejectAllow && (filter.allow?.length ?? 0) > 0) throw new Error('allow not supported')
+          if (filter.deny?.includes('run_code') === true) throw new Error('reserved PTC program entry')
           if (rejectBatch && (filter.deny?.length ?? 0) > 1) throw new Error('reserved name')
           restrictions.push(filter)
           activeRestrictions.add(filter)
@@ -206,11 +214,15 @@ test('mounting restricts the preset scope to the chat tools', () => {
   assert.deepEqual(presetRestrictions, [{ allow: ['web_search', 'web_fetch', 'read_attachment'] }])
 })
 
-test('a preset whose allow list the runtime rejects is left unrestricted', () => {
+test('a preset whose allow list the runtime rejects falls back to a deny list', () => {
   const { presetRestrictions } = harness({}, { presetNames: ['code', 'read'], rejectPresetAllow: true })
   // An empty allow list here would also filter out the two tools this plugin
-  // registered in the same scope, so the preset must not fall back to it; the
-  // per-agent mask below covers every request.
+  // registered in the same scope, so the preset denies what it can enumerate.
+  assert.deepEqual(presetRestrictions, [{ deny: ['code', 'read'] }])
+})
+
+test('a preset with no tool enumeration stays unrestricted', () => {
+  const { presetRestrictions } = harness({}, { presetGetAllOnly: true, presetOwnNamesUnknown: true, presetNames: [] })
   assert.deepEqual(presetRestrictions, [])
 })
 
@@ -517,7 +529,7 @@ test('leaving Chat releases only that session mask when the agent scope is reuse
   h.listeners.get('agent-preset/selected')('switch-to-ptc', 'ptc')
   assert.equal(a.activeRestrictions.size, 0)
   assert.equal(b.activeRestrictions.size, 1)
-  h.listeners.get('agent-preset/selected')('remain-in-chat', 'chat')
+  h.listeners.get('agent-preset/selected')('remain-in-chat', 'chat-mode')
   assert.equal(b.activeRestrictions.size, 1)
 })
 
@@ -559,3 +571,33 @@ test('returning to Chat rebuilds the mask on the next step', async () => {
   await h.listeners.get('agent/pre-step')({ agent: a.agent }, () => Promise.resolve({ kind: 'enter', messages: [] }))
   assert.deepEqual([...a.activeRestrictions], [{ allow: [] }])
 })
+
+
+test('a 0.3 preset scope masks by deny because its own names are not inherited', () => {
+  const h = harness({}, {
+    presetNames: ['web_search', 'web_fetch', 'read_attachment', 'bash', 'read', 'run_code'],
+    presetGetAllOnly: true,
+    presetOwnNamesUnknown: true,
+  })
+  assert.deepEqual(h.presetRestrictions, [{ deny: ['bash', 'read'] }])
+})
+
+test('a 0.3 agent scope keeps its allow list without definitions()', () => {
+  const h = harness()
+  const agent = fakeAgent({ getAll: ['bash', 'web_search', 'run_code'] })
+  h.run('web', agent.agent, 'on')
+  h.listeners.get('agent/created')({ agent: agent.agent })
+  assert.deepEqual(agent.restrictions, [{ allow: ['web_search', 'web_fetch'] }])
+})
+
+test('definitions() wins over getAll() when both are available', () => {
+  const h = harness({}, {
+    presetNames: ['bash'],
+    presetGetAllNames: ['bash', 'grep'],
+    rejectPresetAllow: true,
+  })
+  assert.deepEqual(h.presetRestrictions, [{ deny: ['bash'] }])
+})
+
+
+

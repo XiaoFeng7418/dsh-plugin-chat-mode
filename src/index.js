@@ -38,6 +38,17 @@ import {
 /** Cordis plugin name. */
 export const name = 'chat-mode'
 
+/** Reserved entry the PTC engine refuses to see in a restriction. */
+const RUN_CODE_NAME = 'run_code'
+
+/**
+ * Preset id this plugin hosts.
+ *
+ * `chat` belongs to the imported-conversation preset that ships with DSH 0.3,
+ * and the preset registry refuses a duplicate id, so this bundle spells its own.
+ */
+export const CHAT_PRESET_ID = 'chat-mode'
+
 /** Wait for every service this plugin touches before registering anything. */
 export const inject = ['systemPrompt', 'tools', 'commands', 'web']
 
@@ -82,7 +93,7 @@ export function apply(ctx, config = {}) {
     for (const agent of agentMasks.keys()) releaseMask(agent)
   }, 'chat-mode.agent-masks')
   ctx.on('agent-preset/selected', (sessionId, preset) => {
-    if (preset === 'chat') return
+    if (preset === CHAT_PRESET_ID) return
     for (const agent of agentMasks.keys()) {
       if (agent?.session?.id === sessionId) {
         forgetTurnAttachments(agent)
@@ -369,28 +380,22 @@ function maskGlobalTools(ctx, warn, trace) {
 }
 
 /**
- * Restrict one tool scope to the two names this plugin owns.
+ * Restrict one tool scope to the names this plugin owns.
  *
- * Older engines (0.2.1 and the DSH Go builds) expose `tools.restrict` but no
- * `tools.definitions`, so the restriction cannot be derived from the current
- * tool list there. The order below keeps every engine covered:
+ * Engines differ in what a scope restriction can express:
  *
- * 1. allow only the two chat tools — correct when they are global rows, which
- *    is how this plugin registers them, and name-independent for everything a
- *    later build adds;
- * 2. allow nothing at all — used when the two names are not global in this
- *    composition (they are registered per agent instead);
- * 3. deny whatever is currently listed, which needs `definitions`.
+ * - 0.2.2-rc.x validates an `allow` list against the *inherited* names of the
+ *   scope; a preset scope that owns its chat tools therefore rejects them.
+ * - 0.2.1 and the DSH Go builds have no `tools.definitions`, so a deny list
+ *   cannot be derived there.
+ * - 0.3 removed `definitions()` in favour of `getAll()`, dropped `when` on
+ *   `register`, and still refuses `run_code` in either list.
  *
- * The allow list is the one lever every supported engine honours: 0.2.1 has no
- * `when` option on `register` (tools are registered unconditionally there) and
- * no `tools.definitions`, so the per-request scope restriction is what keeps a
- * web-off session tool-free.
- *
- * The empty fallback only belongs to a caller that derives its allow list from
- * the live scope. A preset that allows nothing would filter out the two tools
- * this plugin registered there, because every layer on the chain has to admit a
- * name for the agent to see it.
+ * The order below keeps every engine covered: try `allow` with our own names
+ * first (right for an agent scope, and for older presets), then the empty
+ * allow list when the caller derives it from the live scope, and finally deny
+ * everything the scope can enumerate that is not ours. A deny list needs no
+ * name validation, so it is the safe fallback for a 0.3 preset scope.
  *
  * @param {any} tools Tool service from a preset or agent scope.
  * @param {string} via Trace tag of the calling helper.
@@ -398,8 +403,9 @@ function maskGlobalTools(ctx, warn, trace) {
  * @param {((line: Record<string, unknown>) => void) | undefined} trace
  * @param {readonly string[]} allow Tool names this scope may keep.
  * @param {boolean} allowEmptyFallback Whether an empty allow list may replace a failed allow-own.
+ * @param {boolean} denyFallback Whether a deny list may replace a failed allow-own.
  */
-function applyScopeRestriction(tools, via, warn, trace, allow, allowEmptyFallback) {
+function applyScopeRestriction(tools, via, warn, trace, allow, allowEmptyFallback, denyFallback = true) {
   try {
     const dispose = tools.restrict({ allow: [...allow] })
     trace?.({ via, mode: 'allow-own', allow: [...allow] })
@@ -407,39 +413,65 @@ function applyScopeRestriction(tools, via, warn, trace, allow, allowEmptyFallbac
   } catch (error) {
     trace?.({ via: `${via}:allow-own-failed`, message: error instanceof Error ? error.message : String(error) })
   }
-  if (!allowEmptyFallback || allow.length === 0) return
-  try {
-    const dispose = tools.restrict({ allow: [] })
-    trace?.({ via, mode: 'allow-none' })
-    return dispose
-  } catch (error) {
-    trace?.({ via: `${via}:allow-none-failed`, message: error instanceof Error ? error.message : String(error) })
+  if (allowEmptyFallback && allow.length > 0) {
+    try {
+      const dispose = tools.restrict({ allow: [] })
+      trace?.({ via, mode: 'allow-none' })
+      return dispose
+    } catch (error) {
+      trace?.({ via: `${via}:allow-none-failed`, message: error instanceof Error ? error.message : String(error) })
+    }
   }
-  let known = []
-  try {
-    known = tools.definitions().map((/** @type {any} */ definition) => definition.name)
-  } catch (error) {
-    trace?.({ via: `${via}:definitions-failed`, message: error instanceof Error ? error.message : String(error) })
+  if (!denyFallback) return
+  const known = toolNames(tools)
+  if (known === null) {
+    trace?.({ via: `${via}:no-enumeration` })
     warn('could not list tools to mask; this engine needs an allow-list restriction')
     return
   }
-  const deny = known.filter((name) => !CHAT_TOOL_NAMES.has(name))
+  const keep = new Set([...CHAT_TOOL_NAMES, ATTACHMENT_TOOL_NAME])
+  const deny = known.filter((name) => !keep.has(name) && name !== RUN_CODE_NAME)
   trace?.({ via, mode: 'deny-rest', known: known.length, deny })
   if (deny.length === 0) return
   try {
     return tools.restrict({ deny })
-  } catch {
-    /** @type {Array<() => void>} */
-    const disposers = []
-    for (const name of deny) {
-      try {
-        disposers.push(tools.restrict({ deny: [name] }))
-      } catch {
-        warn(`could not restrict tool "${name}"`)
-      }
-    }
-    return () => { for (const dispose of disposers) dispose() }
+  } catch (error) {
+    trace?.({ via: `${via}:deny-failed`, message: error instanceof Error ? error.message : String(error) })
   }
+  /** @type {Array<() => void>} */
+  const disposers = []
+  for (const name of deny) {
+    try {
+      disposers.push(tools.restrict({ deny: [name] }))
+    } catch {
+      warn(`could not restrict tool "${name}"`)
+    }
+  }
+  return () => { for (const dispose of disposers) dispose() }
+}
+
+/**
+ * Name every tool a scope can see, across engine generations.
+ *
+ * @param {any} tools Tool service.
+ * @returns {string[] | null} Names, or null when this engine lists no tools.
+ */
+function toolNames(tools) {
+  try {
+    if (typeof tools.definitions === 'function') {
+      return tools.definitions().map((/** @type {any} */ definition) => definition.name)
+    }
+  } catch {
+    /* fall through to getAll */
+  }
+  try {
+    if (typeof tools.getAll === 'function') {
+      return tools.getAll().map((/** @type {any} */ definition) => definition.name)
+    }
+  } catch {
+    /* no enumeration on this engine */
+  }
+  return null
 }
 
 /**
