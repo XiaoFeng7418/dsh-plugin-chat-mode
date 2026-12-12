@@ -62,7 +62,7 @@ effort = options.reasoningEffort
 | `off` | `thinking: { type: "disabled" }`，不出现 `output_config` |
 | `low` / `high` / `max` | `thinking: { type: "enabled" }` + `output_config: { effort: "low" \| "high" \| "max" }` |
 
-未记录档位时适配器默认 `high`，也就是 DeepSeek 网页端「深度思考」那一档。`temperature` 只在 `off` 档发送：思考开启时同时传温度会被判为冲突，插件会主动去掉。`/think` 通过 `agent.model.select()` 写入会话记录，切换后立即影响下一轮。
+未记录档位时适配器默认 `high`，也就是 DeepSeek 网页端「深度思考」那一档。`temperature` 只在确定不思考的请求上发送：`off` 档一律发送；`auto`／未记录档位时，只有模型目录明确标注 `supportsThinking === false` 才发送，思考能力未知则沿用严格规则（不发送），因为此时适配器默认按思考处理。`/think` 通过 `agent.model.select()` 写入会话记录，切换后立即影响下一轮。
 
 ## 配置
 
@@ -73,7 +73,7 @@ effort = options.reasoningEffort
 | `promptMode` | `web-tone`、`empty`、`concise`、`creative`、`custom` | `web-tone` | 系统提示风格 |
 | `customPrompt` | 字符串 | `""` | `promptMode: custom` 时使用 |
 | `includeDate` | `true` / `false` | `true` | 给 `web-tone`／`concise`／`creative` 前置「今天是 YYYY-MM-DD。」；`empty` 与 `custom` 永不加 |
-| `temperature` | `0`–`1.5` 的数字或 `null` | `1` | 只在非思考请求发送；`null` 永不发送 |
+| `temperature` | `0`–`1.5` 的数字或 `null` | `1` | `off` 档发送；`auto`／未记录档位时仅当模型目录明确 `supportsThinking === false` 才发送（未知不发）；`null` 永不发送 |
 | `creativeTemperature` | `0`–`1.5` | `1.28` | `creative` 风格且温度仍是 `auto` 时使用 |
 | `webSearch` | `true` / `false` | `false` | 新会话默认是否放行联网工具 |
 | `webSearchProvider` | `deepseek-official` / `inherit` | `deepseek-official` | Chat 预设内隔离的搜索通道；`inherit` 使用宿主全局 `web` 设置 |

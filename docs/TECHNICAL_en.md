@@ -64,7 +64,7 @@ effort = options.reasoningEffort
 | `off` | `thinking: { type: "disabled" }`, no `output_config` |
 | `low` / `high` / `max` | `thinking: { type: "enabled" }` plus `output_config: { effort: "low" \| "high" \| "max" }` |
 
-With nothing recorded the adapter defaults to `high`, the DeepSeek web client's deep-thinking level, so `/think on` matches that switch. A `temperature` is only sent in the `off` level: the harness rejects a temperature alongside thinking, and the plugin drops it. `/think` writes the level through `agent.model.select()`, so it applies from the next turn.
+With nothing recorded the adapter defaults to `high`, the DeepSeek web client's deep-thinking level, so `/think on` matches that switch. A `temperature` is sent only on requests known not to think: always at the `off` level, and on `auto` / no recorded level only when the model catalog explicitly reports `supportsThinking === false`; an unknown capability keeps the strict rule (nothing sent) because the adapter then assumes thinking. `/think` writes the level through `agent.model.select()`, so it applies from the next turn.
 
 ## Configuration
 
@@ -75,7 +75,7 @@ With nothing recorded the adapter defaults to `high`, the DeepSeek web client's 
 | `promptMode` | `web-tone`, `empty`, `concise`, `creative`, `custom` | `web-tone` | System-prompt style |
 | `customPrompt` | string | `""` | Used when `promptMode` is `custom` |
 | `includeDate` | `true` / `false` | `true` | Prefixes `web-tone` / `concise` / `creative` with `Today is YYYY-MM-DD.`; never added to `empty` or `custom` |
-| `temperature` | number `0`–`1.5`, or `null` | `1` | Sent only on non-thinking requests; `null` never sends one |
+| `temperature` | number `0`–`1.5`, or `null` | `1` | Sent at `off`; on `auto` / no recorded level only when the catalog says `supportsThinking === false` (unknown sends nothing); `null` never sends one |
 | `creativeTemperature` | `0`–`1.5` | `1.28` | Used by the `creative` tone while the temperature is `auto` |
 | `webSearch` | `true` / `false` | `false` | Allow web tools by default for new sessions |
 | `webSearchProvider` | `deepseek-official` / `inherit` | `deepseek-official` | Search channel of the isolated preset runtime; `inherit` uses the host's global `web` settings |
