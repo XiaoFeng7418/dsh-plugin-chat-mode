@@ -13,14 +13,14 @@
  *    current turn — no path ever reaches the model and no other file is
  *    reachable through it;
  * 3. the tool is visible exactly while that turn still has attachments, so a
- *    follow-up text-only message returns the request to zero tools.
+ *    follow-up text-only message no longer exposes the attachment tool.
  *
  * Format tables and limits live in `docs/TECHNICAL.md`.
  *
  * @module dsh-plugin-chat-mode/attachments
  */
 
-import { readFileSync } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { inflateRawSync } from 'node:zlib'
 
 /** Tool name that reads one attachment of the current turn. */
@@ -87,7 +87,7 @@ export function rememberTurnAttachments(agent, messages) {
  * hook runs, so the allow list for the turn has to be in place at claim time;
  * otherwise the attachment tool is missing from the very step that needs it.
  * A claim of a text-only message clears the list, which returns the next
- * request to zero tools without a cleanup step.
+ * request to its usual tool set without a cleanup step.
  *
  * @param {any} agent Agent whose inbox claim is being processed.
  * @param {any} message The claimed message.
@@ -538,6 +538,8 @@ export function attachmentToolDefinition({ load, allowedOf }) {
  */
 export function createAttachmentLoader(getService) {
   return async (ref) => {
+    const tooLarge = () => ({ reason: `[The attachment "${ref.name}" is larger than ${MAX_FILE_BYTES} bytes and was not loaded. Suggest a smaller upload or Standard mode.]` })
+    if (ref.bytes > MAX_FILE_BYTES) return tooLarge()
     let service
     try {
       service = getService()
@@ -547,31 +549,29 @@ export function createAttachmentLoader(getService) {
     if (service === undefined) {
       return { reason: `[The attachment store is not available in this environment, so "${ref.name}" cannot be read. Say so instead of guessing.]` }
     }
-    let hostPath
     try {
-      hostPath = service.fileHostPath({ attachmentId: ref.id, name: ref.name, bytes: ref.bytes })
-    } catch (error) {
-      return { reason: `[The attachment "${ref.name}" could not be resolved (${messageOf(error)}). Say so instead of guessing.]` }
-    }
-    if (typeof hostPath !== 'string' || hostPath.length === 0) {
-      return { reason: `[The attachment "${ref.name}" has no readable copy in this environment. Say so instead of guessing.]` }
-    }
-    try {
-      const bytes = readFileSync(hostPath)
-      if (bytes.length > MAX_FILE_BYTES) {
-        return { reason: `[The attachment "${ref.name}" is larger than ${MAX_FILE_BYTES} bytes and was not loaded. Suggest a smaller upload or Standard mode.]` }
+      const hostPath = service.fileHostPath({ attachmentId: ref.id, name: ref.name, bytes: ref.bytes })
+      if (typeof hostPath !== 'string' || hostPath.length === 0) return { reason: unavailableReason(ref) }
+      const file = await open(hostPath, 'r')
+      try {
+        // Check the stored copy too. Some hosts supply a zero or stale byte count.
+        const { size } = await file.stat()
+        if (size > MAX_FILE_BYTES) return tooLarge()
+        const bytes = Buffer.alloc(size)
+        let offset = 0
+        while (offset < size) {
+          const { bytesRead } = await file.read(bytes, offset, size - offset, null)
+          if (bytesRead === 0) return { reason: unavailableReason(ref) }
+          offset += bytesRead
+        }
+        return { bytes }
+      } finally {
+        await file.close()
       }
-      return { bytes }
-    } catch (error) {
-      return { reason: `[The attachment "${ref.name}" could not be read (${messageOf(error)}). Say so instead of guessing.]` }
+    } catch {
+      // Filesystem and store errors often contain absolute paths. The note is
+      // included in the model input, so only refer to the uploaded filename.
+      return { reason: unavailableReason(ref) }
     }
   }
-}
-
-/**
- * @param {unknown} error
- * @returns {string}
- */
-function messageOf(error) {
-  return error instanceof Error ? error.message : String(error)
 }

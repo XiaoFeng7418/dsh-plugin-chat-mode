@@ -173,18 +173,18 @@ export function parseThink(raw) {
  */
 export function registerChatCommands(ctx, deps) {
   const { options, warn, trace } = deps
+  const channel = options.webSearchProvider === 'inherit'
+    ? '搜索通道：跟随宿主设置（webSearchProvider: "inherit"）'
+    : '搜索通道：预设内独立隔离（deepseek-official）'
 
   const handleStatus = (agent) => {
     const state = deps.stateOf(agent)
     const actual = agent?.model?.current?.()?.reasoningEffort
-    const recorded = state.thinking === 'auto'
-      ? (actual ?? (options.defaultThinking === 'off' ? '关闭' : '适配器默认'))
-      : state.thinking
-    const thinking = state.thinking === 'auto' ? `${recorded}（auto）` : `${recorded}（pin）`
+    // A model-seat or composer selection can supersede the last /think pin.
+    const mode = state.thinking === 'auto' ? 'auto' : actual === state.thinking ? 'pin' : '模型选择'
+    const current = actual ?? (options.defaultThinking === 'off' ? '关闭' : '适配器默认')
+    const thinking = `${current}（${mode}）`
     const base = statusText(state, options, thinking)
-    const channel = options.webSearchProvider === 'inherit'
-      ? '搜索通道：跟随宿主设置（webSearchProvider: "inherit"）'
-      : '搜索通道：预设内独立隔离（默认 deepseek-official，免按次费；只计模型 token）'
     return `${base}\n${channel}`
   }
 
@@ -271,15 +271,8 @@ export function registerChatCommands(ctx, deps) {
     const state = deps.stateOf(invocation?.agent)
     state.web = value === 'on'
     trace?.({ via: 'command:web', instance: INSTANCE_ID, sessionId: invocation?.agent?.session?.id ?? null, web: state.web })
-    if (!state.web) return '联网已关闭：请求里不再包含任何工具定义。'
-    const isolated = options.webSearchProvider !== 'inherit'
-    return [
-      '联网已开启：本轮起只额外提供 web_search 与 web_fetch 两个工具（实测约 +455 input tokens）。',
-      isolated
-        ? '搜索通道：预设内隔离的 deepseek-official（模型调用触发的搜索只计 token，不按次收费）。'
-        : '搜索通道：跟随宿主设置。若宿主的 Search Provider 是 deepseek-search-api，搜索会按次收费（¥5/1k 次）；' +
-          '改成 deepseek-official 才享受「只计 token」的政策。',
-    ].join('\n')
+    if (!state.web) return '联网已关闭：不再提供 web_search 与 web_fetch。'
+    return `联网已开启：本会话可以使用 web_search 与 web_fetch。\n${channel}`
   }
 
   const definitions = [

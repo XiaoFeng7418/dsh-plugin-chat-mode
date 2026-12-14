@@ -23,45 +23,31 @@ window.__ModuleLoader__.load({
     const CHAT_PRESET = 'chat-mode'
     const STYLE_ID = 'chat-mode-toggles-styles'
 
-    /**
-     * One stylesheet for both toggles.
-     *
-     * Geometry follows the chat-demo controls:
-     * 34px tall, 18px radius, 13px/20px medium label, a 1px light border when
-     * off and DeepSeek blue when on. Neutrals come from DSH theme tokens; the
-     * accent cannot, because `--dsw-alias-brand-primary` is the near-black
-     * wordmark color rather than the UI blue, so the blue is pinned here and
-     * the container switches palette by the detected theme (light/dark).
-     *
-     * The selected border stays translucent until hover. Tooltip styles live
-     * outside this container because their body-level layer escapes clipping.
-     */
+    // Scope the button reset to our slot. The tooltip mounts under body to escape clipping.
     const STYLES = `
 .chat-mode-toggles {
-  --cm-accent: #4d6bfe;
-  --cm-label: #4d6bfe;
-  --cm-neutral: #4a4f57;
-  --cm-border: rgba(0, 0, 0, 0.12);
-  --cm-selected-border: rgba(77, 107, 254, 0.32);
-  --cm-soft: rgba(77, 107, 254, 0.12);
-  --cm-hover: rgba(0, 0, 0, 0.035);
-  --cm-glow: rgba(77, 107, 254, 0.14);
-  --cm-focus: rgba(77, 107, 254, 0.25);
+  --cm-label: #3863fd;
+  --cm-neutral: #101114;
+  --cm-border: rgba(0, 0, 0, 0.10);
+  --cm-selected-border: rgba(56, 99, 253, 0.36);
+  --cm-soft: rgba(56, 99, 253, 0.09);
+  --cm-hover: rgba(15, 30, 75, 0.06);
+  --cm-selected-hover: rgba(56, 99, 253, 0.14);
+  --cm-focus: #3863fd;
   display: inline-flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 .chat-mode-toggles[data-theme='dark'] {
-  --cm-accent: #7c97ff;
   --cm-label: #a0b4ff;
   --cm-neutral: #d1d5df;
   --cm-border: rgba(255, 255, 255, 0.18);
   --cm-selected-border: rgba(124, 151, 255, 0.38);
   --cm-soft: rgba(124, 151, 255, 0.16);
   --cm-hover: rgba(255, 255, 255, 0.04);
-  --cm-glow: rgba(124, 151, 255, 0.14);
-  --cm-focus: rgba(124, 151, 255, 0.32);
+  --cm-selected-hover: rgba(124, 151, 255, 0.23);
+  --cm-focus: #a0b4ff;
 }
 /*
  * Selectors are deliberately container-scoped and doubled (element + class) so
@@ -70,7 +56,7 @@ window.__ModuleLoader__.load({
  * declared here explicitly with the same or higher specificity.
  */
 .chat-mode-toggles button.chat-mode-toggle {
-  position: relative;
+  box-sizing: border-box;
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -78,7 +64,7 @@ window.__ModuleLoader__.load({
   gap: 4px;
   height: 34px;
   margin: 0;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: 18px;
   border-style: solid;
   border-width: 1px;
@@ -86,9 +72,10 @@ window.__ModuleLoader__.load({
   appearance: none;
   -webkit-appearance: none;
   background-color: transparent;
+  background-clip: padding-box;
   background-image: none;
   box-shadow: none;
-  color: var(--dsw-alias-label-secondary, var(--cm-neutral));
+  color: var(--cm-neutral);
   font: inherit;
   font-size: 13px;
   line-height: 20px;
@@ -100,54 +87,22 @@ window.__ModuleLoader__.load({
   outline: none;
   transition:
     background-color 150ms cubic-bezier(0.4, 0, 0.2, 1),
-    border-color 150ms cubic-bezier(0.4, 0, 0.2, 1),
-    color 150ms cubic-bezier(0.4, 0, 0.2, 1),
-    box-shadow 150ms cubic-bezier(0.4, 0, 0.2, 1),
-    transform 150ms ease-out;
-}
-.chat-mode-toggles button.chat-mode-toggle::-moz-focus-inner {
-  border: 0;
-  padding: 0;
+    border-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 .chat-mode-toggles button.chat-mode-toggle:hover {
   background-color: var(--cm-hover);
-}
-.chat-mode-toggles button.chat-mode-toggle:active {
-  transform: scale(0.96);
-}
-/* A mouse click must never leave a square outline; only keyboard focus gets one. */
-.chat-mode-toggles button.chat-mode-toggle:focus {
-  outline: none;
-  box-shadow: none;
-}
-.chat-mode-toggles button.chat-mode-toggle:focus-visible {
-  outline: none;
-  border-color: var(--cm-accent);
-  box-shadow: 0 0 0 2px var(--cm-focus);
 }
 .chat-mode-toggles button.chat-mode-toggle[aria-pressed='true'] {
   background-color: var(--cm-soft);
   border-color: var(--cm-selected-border);
   color: var(--cm-label);
-  box-shadow: none;
 }
 .chat-mode-toggles button.chat-mode-toggle[aria-pressed='true']:hover {
-  border-color: var(--cm-accent);
-  box-shadow: 0 0 0 2px var(--cm-glow);
+  background-color: var(--cm-selected-hover);
 }
-.chat-mode-toggles button.chat-mode-toggle[aria-pressed='true']:focus-visible {
-  border-color: var(--cm-accent);
+.chat-mode-toggles button.chat-mode-toggle:focus-visible {
   box-shadow: 0 0 0 2px var(--cm-focus);
 }
-/*
- * One-shot activation motion.
- *
- * data-turn is the direction marker written only for the render that follows
- * a state change ('on' for off -> on, 'off' for on -> off) and removed again
- * once the window closes, so every animation below runs exactly once, never
- * loops, and never hangs off the resting [aria-pressed] state. Each icon part
- * animates on its own layer; the <svg> itself never rotates as a whole.
- */
 .chat-mode-icon {
   display: inline-flex;
   flex-shrink: 0;
@@ -160,148 +115,16 @@ window.__ModuleLoader__.load({
   height: 14px;
   flex-shrink: 0;
 }
-/* Layered atom: two elliptical orbits and a fixed centre core. */
-.cm-think-orbits {
-  transform-box: view-box;
-  transform-origin: 7px 7px;
-}
-.chat-mode-toggle[data-turn='on'] .cm-think-orbits {
-  animation: cm-think-turn-on 500ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.chat-mode-toggle[data-turn='off'] .cm-think-orbits {
-  animation: cm-think-turn-off 500ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-/*
- * Positive rotation is clockwise in SVG screen coordinates. Both orbits
- * sweep together around the fixed nucleus; a half turn is visually identical
- * to their resting pose. Solid strokes preserve a crisp silhouette throughout.
- */
-@keyframes cm-think-turn-on {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(180deg); }
-}
-@keyframes cm-think-turn-off {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(-180deg); }
-}
-/*
- * The resting globe has two curved longitudes and no vertical centre line.
- * Projected arcs fade out as they flatten, then fade in as they curve away
- * from the centre, so a near-zero projection never draws a moving bar.
- * The four arc projections retain their half-radius spacing and fixed poles.
- */
-.cm-globe-meridian {
-  transform-box: view-box;
-  transform-origin: 7px 7px;
-}
-.cm-globe-meridian-0 {
-  transform: scaleX(-1);
-  opacity: 0;
-}
-.cm-globe-meridian-1 {
-  transform: scaleX(-0.5);
-}
-.cm-globe-meridian-2 {
-  transform: scaleX(0.001);
-  opacity: 0;
-}
-.cm-globe-meridian-3 {
-  transform: scaleX(0.5);
-}
-.chat-mode-toggle[data-turn='on'] .cm-globe-meridian-0 {
-  animation: cm-globe-turn-on-0 500ms cubic-bezier(0.22, 1, 0.36, 1),
-    cm-globe-enter 500ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.chat-mode-toggle[data-turn='on'] .cm-globe-meridian-1 {
-  animation: cm-globe-turn-on-1 500ms cubic-bezier(0.22, 1, 0.36, 1),
-    cm-globe-approach-axis 500ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.chat-mode-toggle[data-turn='on'] .cm-globe-meridian-2 {
-  animation: cm-globe-turn-on-2 500ms cubic-bezier(0.22, 1, 0.36, 1),
-    cm-globe-leave-axis 500ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.chat-mode-toggle[data-turn='on'] .cm-globe-meridian-3 {
-  animation: cm-globe-turn-on-3 500ms cubic-bezier(0.22, 1, 0.36, 1),
-    cm-globe-exit 500ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.chat-mode-toggle[data-turn='off'] .cm-globe-meridian-0 {
-  animation: cm-globe-turn-off-0 500ms cubic-bezier(0.22, 1, 0.36, 1),
-    cm-globe-enter 500ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.chat-mode-toggle[data-turn='off'] .cm-globe-meridian-1 {
-  animation: cm-globe-turn-off-1 500ms cubic-bezier(0.22, 1, 0.36, 1),
-    cm-globe-approach-axis 500ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.chat-mode-toggle[data-turn='off'] .cm-globe-meridian-2 {
-  animation: cm-globe-turn-off-2 500ms cubic-bezier(0.22, 1, 0.36, 1),
-    cm-globe-leave-axis 500ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.chat-mode-toggle[data-turn='off'] .cm-globe-meridian-3 {
-  animation: cm-globe-turn-off-3 500ms cubic-bezier(0.22, 1, 0.36, 1),
-    cm-globe-exit 500ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-/* Opacity has its own track so the 20%/80% keys cannot change scale easing. */
-@keyframes cm-globe-enter {
-  from { opacity: 0; }
-  20%, to { opacity: 1; }
-}
-@keyframes cm-globe-exit {
-  from, 80% { opacity: 1; }
-  to { opacity: 0; }
-}
-/* Match opacity to curvature; flattened arcs disappear at the centre. */
-@keyframes cm-globe-approach-axis {
-  from { opacity: 1; }
-  to { opacity: 0; }
-}
-@keyframes cm-globe-leave-axis {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@keyframes cm-globe-turn-on-0 {
-  from { transform: scaleX(-1); }
-  to { transform: scaleX(-0.5); }
-}
-@keyframes cm-globe-turn-on-1 {
-  from { transform: scaleX(-0.5); }
-  to { transform: scaleX(-0.001); }
-}
-@keyframes cm-globe-turn-on-2 {
-  from { transform: scaleX(0.001); }
-  to { transform: scaleX(0.5); }
-}
-@keyframes cm-globe-turn-on-3 {
-  from { transform: scaleX(0.5); }
-  to { transform: scaleX(1); }
-}
-@keyframes cm-globe-turn-off-0 {
-  from { transform: scaleX(1); }
-  to { transform: scaleX(0.5); }
-}
-@keyframes cm-globe-turn-off-1 {
-  from { transform: scaleX(0.5); }
-  to { transform: scaleX(0.001); }
-}
-@keyframes cm-globe-turn-off-2 {
-  from { transform: scaleX(-0.001); }
-  to { transform: scaleX(-0.5); }
-}
-@keyframes cm-globe-turn-off-3 {
-  from { transform: scaleX(-0.5); }
-  to { transform: scaleX(-1); }
-}
 .chat-mode-tooltip {
   position: fixed;
   z-index: 2147483647;
   box-sizing: border-box;
   width: max-content;
   max-width: calc(100vw - 16px);
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background-color: #1f2329;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background-color: #2b2b2e;
   color: #ffffff;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
   font-family: inherit;
   font-size: 12px;
   line-height: 18px;
@@ -317,23 +140,10 @@ window.__ModuleLoader__.load({
   opacity: 1;
   transform: translateY(0);
 }
-/*
- * No :disabled rules on purpose. A running /web command keeps the button
- * fully interactive (optimistic state + a ref lock in JS), so the platform's
- * not-allowed cursor can never appear over it.
- */
 @media (prefers-reduced-motion: reduce) {
   .chat-mode-toggles button.chat-mode-toggle,
-  .chat-mode-tooltip,
-  .chat-mode-toggle .chat-mode-icon,
-  .chat-mode-toggle .chat-mode-icon svg,
-  .chat-mode-toggle .cm-think-orbits,
-  .chat-mode-toggle .cm-globe-meridian {
-    transition: none !important;
-    animation: none !important;
-  }
-  .chat-mode-toggles button.chat-mode-toggle:active {
-    transform: none;
+  .chat-mode-tooltip {
+    transition: none;
   }
 }
 `
@@ -341,7 +151,7 @@ window.__ModuleLoader__.load({
     /** Read one snapshot store through React's external-store contract. */
     function useSnapshot(store) {
       return React.useSyncExternalStore(
-        (listener) => store.subscribe(listener),
+        React.useCallback((listener) => store.subscribe(listener), [store]),
         () => store.getSnapshot(),
       )
     }
@@ -386,105 +196,119 @@ window.__ModuleLoader__.load({
       document.head.appendChild(style)
     }
 
+    // Sampled in a 14 x 14 viewBox. Keep the timelines outside React's render
+    // path and let the browser interpolate the geometry between measured poses.
+    const DURATION = 420
+    const THINK_POSES = [
+      // ms, +45° ry, -45° ry, centre r
+      [0,   3.36, 3.36, 1.05],
+      [50,  2.61, 3.36, 0.85],
+      [85,  2.06, 3.36, 0.70],
+      [136, 1.73, 2.61, 0.58],
+      [186, 2.21, 2.05, 0.53],
+      [236, 2.53, 1.73, 0.60],
+      [269, 2.66, 1.96, 0.73],
+      [303, 3.09, 2.40, 0.84],
+      [336, 3.36, 2.53, 0.94],
+      [370, 3.36, 2.66, 1.00],
+      [420, 3.36, 2.85, 1.03],
+    ]
+    const THINK_TRACKS = ['ry', 'ry', 'r'].map((key, i) => THINK_POSES.map(pose => ({
+      offset: pose[0] / DURATION, [key]: `${pose[i + 1]}px`,
+    })))
+
+    // A signed half-ellipse made of two cubic curves. At width zero it becomes
+    // a visible straight meridian. Both poles and the stroke width stay fixed.
+    function meridian(width) {
+      const x = (7 + width).toFixed(3)
+      const control = (7 + 0.552285 * width).toFixed(3)
+      return `M7 1.04 C${control} 1.04 ${x} 3.708 ${x} 7 C${x} 10.292 ${control} 12.96 7 12.96`
+    }
+    const GLOBE_POSES = [
+      // ms, left, middle and right equatorial offsets from the centre
+      [0,   -5.96, -2.53, 2.53],
+      [42,  -5.96, -2.47, 2.60],
+      [84,  -5.94, -2.31, 2.79],
+      [126, -5.89, -1.97, 3.21],
+      [161, -5.75, -1.43, 3.78],
+      [194, -5.34, -0.54, 4.60],
+      [210, -5.03,  0.00, 5.03],
+    ]
+    // The second half mirrors the first across the vertical axis.
+    const GLOBE_TRACKS = [1, 2, 3].map(i => {
+      const frames = GLOBE_POSES.map(pose => ({ offset: pose[0] / DURATION, d: `path("${meridian(pose[i])}")` }))
+      for (let j = GLOBE_POSES.length - 2; j >= 0; j--) {
+        const pose = GLOBE_POSES[j]
+        frames.push({ offset: 1 - pose[0] / DURATION, d: `path("${meridian(-pose[4 - i])}")` })
+      }
+      return frames
+    })
+
     /**
-     * 14px "think" glyph, rebuilt as a layered atom: two tilted elliptical
-     * orbits in one anchored group plus a completely stationary centre core.
-     * Only the orbit group rotates about the SVG's exact centre (7, 7).
-     * The 14px outline vocabulary is still adapted from chat-demo's
-     * IconThinkOutline14.
+     * Resting SVG attributes always reflect the current selection, including
+     * first paint, reduced motion and browsers without Web Animations. A quick
+     * second click reverses the same playheads at their current time.
      */
-    function ThinkIcon() {
-      return React.createElement(
-        'svg',
-        { viewBox: '0 0 14 14', fill: 'none', 'aria-hidden': true, focusable: 'false' },
-        React.createElement(
-          'g',
-          { className: 'cm-think-orbits' },
-          React.createElement('rect', {
-            x: 0,
-            y: 0,
-            width: 14,
-            height: 14,
-            fill: 'none',
-            stroke: 'none',
-            pointerEvents: 'none',
-          }),
-          React.createElement('ellipse', {
-            cx: 7,
-            cy: 7,
-            rx: 5.9,
-            ry: 2.85,
-            transform: 'rotate(45 7 7)',
-            stroke: 'currentColor',
-            strokeWidth: 1.25,
-            fill: 'none',
-          }),
-          React.createElement('ellipse', {
-            cx: 7,
-            cy: 7,
-            rx: 5.9,
-            ry: 2.85,
-            transform: 'rotate(-45 7 7)',
-            stroke: 'currentColor',
-            strokeWidth: 1.25,
-            fill: 'none',
-          }),
-        ),
-        React.createElement('circle', {
-          className: 'cm-think-core',
-          cx: 7,
-          cy: 7,
-          r: 1.15,
-          fill: 'currentColor',
-        }),
+    function useIconMotion(active, tracks) {
+      const svg = React.useRef(null)
+      const previous = React.useRef(active)
+      const animations = React.useRef([])
+      React.useLayoutEffect(() => {
+        const media = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+        const cancel = () => {
+          for (const animation of animations.current) animation.cancel()
+          animations.current = []
+        }
+        media?.addEventListener('change', cancel)
+        return () => {
+          media?.removeEventListener('change', cancel)
+          cancel()
+        }
+      }, [])
+      React.useLayoutEffect(() => {
+        if (previous.current === active) return
+        previous.current = active
+        const layers = svg.current?.children
+        if (!layers?.[0]?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+        if (animations.current.length) {
+          for (const animation of animations.current) animation.reverse()
+          return
+        }
+        animations.current = tracks.map((track, i) => {
+          const animation = layers[i].animate(track, DURATION)
+          if (!active) {
+            animation.currentTime = DURATION
+            animation.reverse()
+          }
+          return animation
+        })
+      }, [active, tracks])
+      return svg
+    }
+
+    const iconProps = {
+      viewBox: '0 0 14 14', fill: 'none', stroke: 'currentColor', strokeWidth: 1.22,
+      'aria-hidden': true, focusable: 'false',
+    }
+    function ThinkIcon({ active }) {
+      const ref = useIconMotion(active, THINK_TRACKS)
+      const [, first, second, radius] = active ? THINK_POSES.at(-1) : THINK_POSES[0]
+      const orbit = { cx: 7, cy: 7, rx: 7.16 }
+      return React.createElement('svg', { ...iconProps, ref },
+        React.createElement('ellipse', { ...orbit, ry: first, transform: 'rotate(45 7 7)' }),
+        React.createElement('ellipse', { ...orbit, ry: second, transform: 'rotate(-45 7 7)' }),
+        React.createElement('circle', { cx: 7, cy: 7, r: radius, stroke: 'none', fill: 'currentColor' }),
       )
     }
 
-    /**
-     * Four projected semicircles share the exact north and south poles.
-     * scaleX about (7, 7) changes their longitude without moving either pole.
-     * Only two curved longitudes are visible at rest; there is no centre line.
-     * Curved strokes fade as they flatten, so no near-zero projection draws
-     * a moving bar through the centre during a turn.
-     * The outline, equator and stroke widths also remain fixed.
-     */
-    function GlobeIcon() {
-      const meridian = {
-        d: 'M 7 0.8 A 6.2 6.2 0 0 1 7 13.2',
-        stroke: 'currentColor',
-        strokeWidth: 1.25,
-        vectorEffect: 'non-scaling-stroke',
-        fill: 'none',
-      }
-      return React.createElement(
-        'svg',
-        { viewBox: '0 0 14 14', fill: 'none', 'aria-hidden': true, focusable: 'false' },
-        React.createElement(
-          'g',
-          { className: 'cm-globe-meridians' },
-          [0, 1, 2, 3].map((index) => React.createElement('path', {
-            key: index,
-            className: 'cm-globe-meridian cm-globe-meridian-' + index,
-            ...meridian,
-          })),
-        ),
-        React.createElement('circle', {
-          cx: 7,
-          cy: 7,
-          r: 6.2,
-          stroke: 'currentColor',
-          strokeWidth: 1.25,
-          fill: 'none',
-        }),
-        React.createElement('line', {
-          x1: 0.8,
-          y1: 7,
-          x2: 13.2,
-          y2: 7,
-          stroke: 'currentColor',
-          strokeWidth: 1.25,
-          strokeLinecap: 'round',
-        }),
+    function GlobeIcon({ active }) {
+      const ref = useIconMotion(active, GLOBE_TRACKS)
+      return React.createElement('svg', { ...iconProps, ref },
+        [1, 2, 3].map(i => React.createElement('path', {
+          key: i, d: meridian(active ? -GLOBE_POSES[0][4 - i] : GLOBE_POSES[0][i]),
+        })),
+        React.createElement('circle', { cx: 7, cy: 7, r: 5.96 }),
+        React.createElement('line', { x1: 1.04, y1: 7, x2: 12.96, y2: 7 }),
       )
     }
 
@@ -494,7 +318,7 @@ window.__ModuleLoader__.load({
      * Only textContent is written, and no ReactDOM dependency is needed.
      */
     function useBodyTooltip(text) {
-      const state = React.useRef({ tip: null, timer: null, anchor: null, muted: false })
+      const state = React.useRef({ tip: null, timer: null, anchor: null })
       const hide = () => {
         clearTimeout(state.current.timer)
         state.current.timer = null
@@ -511,9 +335,9 @@ window.__ModuleLoader__.load({
           rect.left + (rect.width - bubble.width) / 2,
           window.innerWidth - bubble.width - 8,
         ))
-        const above = rect.top - bubble.height - 8
+        const above = rect.top - bubble.height - 4
         const top = Math.max(8, Math.min(
-          above >= 8 ? above : rect.bottom + 8,
+          above >= 8 ? above : rect.bottom + 4,
           window.innerHeight - bubble.height - 8,
         ))
         tip.style.left = `${left}px`
@@ -532,12 +356,12 @@ window.__ModuleLoader__.load({
       }, [text])
       return {
         enter(event) {
-          if (event.pointerType === 'touch' || state.current.muted) return
+          if (event.pointerType === 'touch') return
           hide()
           state.current.anchor = event.currentTarget
           state.current.timer = setTimeout(() => {
             state.current.timer = null
-            if (!state.current.anchor?.isConnected || state.current.muted) return
+            if (!state.current.anchor?.isConnected) return
             const tip = document.createElement('div')
             tip.className = 'chat-mode-tooltip'
             tip.setAttribute('role', 'tooltip')
@@ -551,11 +375,6 @@ window.__ModuleLoader__.load({
         leave() {
           hide()
           state.current.anchor = null
-          state.current.muted = false
-        },
-        suppress() {
-          state.current.muted = true
-          hide()
         },
         blur: hide,
       }
@@ -569,60 +388,17 @@ window.__ModuleLoader__.load({
         {
           type: 'button',
           className: props.className,
-          'data-turn': props.turn === 'turn-on' ? 'on' : props.turn === 'turn-off' ? 'off' : undefined,
           'aria-description': props.tooltip,
           'aria-pressed': props.active,
-          onClick: () => {
-            tooltip.suppress()
-            return props.onClick()
-          },
+          onClick: props.onClick,
           onPointerEnter: tooltip.enter,
-          onPointerDown: tooltip.suppress,
+          onKeyDown: (event) => { if (event.key === 'Escape') tooltip.leave() },
           onPointerLeave: tooltip.leave,
           onBlur: tooltip.blur,
         },
-        React.createElement('span', { className: 'chat-mode-icon', key: props.iconKey }, props.icon),
+        React.createElement('span', { className: 'chat-mode-icon' }, props.icon),
         React.createElement('span', null, props.label),
       )
-    }
-
-    /**
-     * One-shot direction state machine.
-     *
-     * `previous` starts at the first value, so the first render (and any plain
-     * re-render: theme change, store update, parent render) can never animate.
-     * Only off -> on yields 'turn-on' and only on -> off yields 'turn-off'. The
-     * marker is cleared after the animation window, which makes it a one-shot
-     * marker instead of a looping state; the sequence number keys the icon
-     * wrapper so a repeat activation restarts the CSS animation even though the
-     * marker value repeats.
-     */
-    function useTurnAnimation(active, kind, visible) {
-      const previous = React.useRef({ active, visible })
-      const [motion, setMotion] = React.useState({ turn: null, sequence: 0 })
-
-      React.useLayoutEffect(() => {
-        const before = previous.current
-        previous.current = { active, visible }
-        if (!visible || !before.visible) {
-          setMotion((current) => current.turn === null ? current : { ...current, turn: null })
-          return
-        }
-        if (before.active === active) return
-        setMotion((current) => ({
-          turn: active ? 'turn-on' : 'turn-off',
-          sequence: current.sequence + 1,
-        }))
-      }, [active, visible])
-
-      React.useEffect(() => {
-        if (motion.turn === null) return undefined
-        // Leave one small grace interval after the 500ms CSS animation.
-        const timer = setTimeout(() => setMotion((current) => ({ ...current, turn: null })), 510)
-        return () => clearTimeout(timer)
-      }, [motion])
-
-      return { turn: motion.turn, iconKey: `${kind}-${motion.sequence}` }
     }
 
     /** The two toggles, hidden unless this session runs the chat preset. */
@@ -630,8 +406,7 @@ window.__ModuleLoader__.load({
       const preset = useSnapshot(props.presetStore)
       const directory = useSnapshot(props.directoryStore)
       const [web, setWeb] = React.useState(() => {
-        const remembered = props.rememberedWeb(props.sessionId)
-        return typeof remembered === 'boolean' ? remembered : props.webState.get(props.sessionId) === true
+        return props.webState.get(props.sessionId) ?? props.rememberedWeb(props.sessionId) ?? false
       })
       const [theme, setTheme] = React.useState(() => detectTheme())
       // A ref, not state: it must already be true for a second click in the
@@ -640,15 +415,14 @@ window.__ModuleLoader__.load({
       const inFlight = React.useRef(false)
       const thinkingInFlight = React.useRef(false)
 
-      const effort = directory.current?.reasoningEffort
-      const thinking = effort !== undefined && effort !== 'auto' && effort !== 'off'
-      const thinkTurn = useTurnAnimation(thinking, 'think', preset === CHAT_PRESET)
-      const webTurn = useTurnAnimation(web, 'web', preset === CHAT_PRESET)
+      // DSH publishes pending immediately and clears it on success or failure.
+      const effort = (directory.pending ?? directory.current)?.reasoningEffort
+      const thinking = effort != null && effort !== 'auto' && effort !== 'off'
 
       const toggleThinking = React.useCallback(async () => {
         if (thinkingInFlight.current) return
         const current = props.directoryStore.getSnapshot().current
-        if (current === null) return
+        if (current == null || directory.pending) return
         thinkingInFlight.current = true
         const next = thinking ? 'off' : 'high'
         try {
@@ -658,7 +432,7 @@ window.__ModuleLoader__.load({
         } finally {
           thinkingInFlight.current = false
         }
-      }, [props, thinking])
+      }, [props, thinking, directory.pending])
 
       /**
        * Optimistic web toggle.
@@ -675,7 +449,12 @@ window.__ModuleLoader__.load({
         const next = !web
         setWeb(next)
         try {
-          await props.runCommand(next ? '/web on' : '/web off')
+          const response = await props.runCommand(next ? '/web on' : '/web off')
+          const result = response?.value?.result
+          if (!response?.ok || result?.kind !== 'success') {
+            setWeb(previous)
+            return
+          }
           props.rememberWeb(props.sessionId, next)
         } catch {
           // Command failures surface in the transcript; the button must not
@@ -696,15 +475,10 @@ window.__ModuleLoader__.load({
         return () => observer.disconnect()
       }, [])
 
-      React.useEffect(() => {
-        const off = props.subscribeExecuted((sessionId) => {
-          if (sessionId !== props.sessionId) return
-          setWeb(props.webState.get(sessionId) === true)
-        })
-        const remembered = props.rememberedWeb(props.sessionId)
-        if (typeof remembered === 'boolean') setWeb(remembered)
-        return off
-      }, [props])
+      const { subscribeExecuted, sessionId, webState } = props
+      React.useEffect(() => subscribeExecuted((id) => {
+        if (id === sessionId) setWeb(webState.get(id))
+      }), [subscribeExecuted, sessionId, webState])
 
       if (preset !== CHAT_PRESET) return null
 
@@ -715,21 +489,17 @@ window.__ModuleLoader__.load({
           active: thinking,
           tooltip: label('先思考后回答，解决推理问题', 'Think before answering to solve reasoning tasks'),
           onClick: toggleThinking,
-          turn: thinkTurn.turn,
-          iconKey: thinkTurn.iconKey,
           className: 'chat-mode-toggle chat-toggle-thinking',
-          icon: React.createElement(ThinkIcon, null),
+          icon: React.createElement(ThinkIcon, { active: thinking }),
           label: label('深度思考', 'DeepThink'),
         }),
         React.createElement(Toggle, {
           active: web,
           tooltip: label('按需搜索网页', 'Search the web as needed'),
           onClick: toggleWeb,
-          turn: webTurn.turn,
-          iconKey: webTurn.iconKey,
           className: 'chat-mode-toggle chat-toggle-web',
-          icon: React.createElement(GlobeIcon, null),
-          label: label('联网搜索', 'Search'),
+          icon: React.createElement(GlobeIcon, { active: web }),
+          label: label('智能搜索', 'Search'),
         }),
       )
     }
@@ -762,8 +532,27 @@ window.__ModuleLoader__.load({
           } catch { /* private mode */ }
         }
 
-        ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
-          name: 'conversation.input.right',
+        // Command UI emits three positional arguments. Only a successful
+        // status receipt carries state. Help, usage and errors do not.
+        const subscribeExecuted = (listener) => ctx.on('command/executed', (sessionId, name, result) => {
+          if (result?.kind !== 'success' || typeof result.text !== 'string') return
+          let value
+          if (name === 'web') {
+            const match = /^联网已(开启|关闭)：/.exec(result.text)
+            if (match) value = match[1] === '开启'
+          } else if (name === 'chat') {
+            const match = /^会话状态：.*?\bweb=(on|off)\b/.exec(result.text)
+            if (match) value = match[1] === 'on'
+          }
+          if (value === undefined) return
+          rememberWeb(sessionId, value)
+          listener(sessionId)
+        })
+
+        // The right slot moves as the model seat changes width (Off ↔ High).
+        // Anchor both pills to the attachment side, independent of that label.
+        ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+          name: 'conversation.input.left',
           id: 'chat-mode-toggles',
           order: 30,
           inject: (sessionId) => {
@@ -778,27 +567,10 @@ window.__ModuleLoader__.load({
               runCommand: (line) => remote.commands.execute(sessionId, line, []),
               rememberedWeb,
               rememberWeb,
-              subscribeExecuted: (listener) => {
-                const handler = (event) => {
-                  try {
-                    if (!event || event.sessionId === undefined || event.name === undefined) return
-                    if (event.name === 'web') {
-                      // A typed /web on|off runs on the Host; the receipt is the
-                      // only signal the client gets, so mirror it into the cache.
-                      const text = typeof event.result?.text === 'string' ? event.result.text : ''
-                      const on = /已开启|: on\b|开启/i.test(text)
-                      const off = /已关闭|: off\b|关闭/i.test(text)
-                      if (on && !off) rememberWeb(event.sessionId, true)
-                      else if (off && !on) rememberWeb(event.sessionId, false)
-                    }
-                    if (event.name === 'web' || event.name === 'chat') listener(event.sessionId)
-                  } catch { /* never break other listeners */ }
-                }
-                return ctx.on('command/executed', handler)
-              },
+              subscribeExecuted,
             }
           },
-        }, ChatToggles))
+        }, (props) => React.createElement(ChatToggles, { ...props, key: props.sessionId })))
       },
     }
   },

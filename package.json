@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-chat-mode",
-  "version": "0.6.0",
-  "description": "Minimal, tool-free chat preset for DeepSeek Harness: no workflow prompt, no environment snapshot, no tool schemas.",
+  "version": "0.7.0",
+  "description": "Lightweight chat for DeepSeek Harness with DeepThink, optional web search, image and document support.",
   "license": "MIT",
   "type": "module",
   "main": "./src/index.js",

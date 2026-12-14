@@ -1,139 +1,123 @@
-简体中文 | [English](README_en.md)
+<h1 align="center">Chat Mode for DeepSeek Harness</h1>
 
-# dsh-plugin-chat-mode
+<p align="center">简体中文 · <a href="README_en.md">English</a></p>
 
-[![CI](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/XiaoFeng7418/dsh-plugin-chat-mode)](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<p align="center">
+  <a href="https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/latest"><img src="https://img.shields.io/github/v/release/XiaoFeng7418/dsh-plugin-chat-mode?color=3863fd" alt="GitHub release"></a>
+  <a href="https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/actions/workflows/ci.yml"><img src="https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT"></a>
+</p>
 
-给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）加一个**零工具、超省 Token、语气像网页版**的 `Chat` 模式：同一个 Harness、同一套会话与界面，只去掉日常聊天用不到的东西。
+<p align="center">在 DSH 里轻松聊天。省去工作流提示和环境快照，需要时再打开深度思考与智能搜索。</p>
 
-**Standard 模式（36K tokens / ¥0.0361）**
+<p align="center"><img src="assets/toggles.gif" width="430" alt="新版输入框的深度思考与智能搜索按钮依次开启、关闭"></p>
 
-![Standard 模式，用量 36K tokens](assets/standard-36k.png)
+<p align="center"><a href="#安装与升级">安装与升级</a> · <a href="#常用命令">常用命令</a> · <a href="docs/TECHNICAL.md">技术说明</a> · <a href="CHANGELOG.md">更新记录</a></p>
 
-**Chat 轻量模式（1.9K tokens / ¥0.0021）**
+## 安装与升级
 
-![Chat 模式，用量 1.9K tokens](assets/chat-mode-1.9k.png)
+在桌面端打开 **插件 → 添加插件**，粘贴下面的地址安装 [v0.7.0](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.0)。
 
-| 指标 | Standard 模式 | Chat（`web-tone`） | Chat（`empty`） |
-| --- | --- | --- | --- |
-| `tools` 字段 | 103 个 schema | **不存在** | **不存在** |
-| `system` | 14,476 字符 | 61 字符（英文提示 253 字符） | **为空（字段不出现）** |
-| 思考模式 | 开启，effort `high` | 默认关闭 | 默认关闭 |
-| `temperature` | 不发送 | **1.0** | **1.0** |
-| 输入 Token | 35,967 | **1,880** | **1,842** |
-
-约 **19 倍**输入 Token 降幅，请求里没有任何工具 schema。数据来自装了较多插件的桌面端，绝对值随环境变化，比例与「无 tools 字段」的结论不变。**不改动任何默认预设**：Standard、PTC、Minimal、Creative 以及你已安装的其他模式都不受影响。
-
-## 安装
-
-**桌面端**：打开 **插件 → 添加插件**，填入
-
-```
-github:XiaoFeng7418/dsh-plugin-chat-mode
+```text
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.0
 ```
 
-**CLI / 其他 DSH 客户端**：
+完全退出 DSH（包括系统托盘）并重新打开。新建会话，选择 **Chat Mode（轻量增强）**。输入框左侧出现两个开关就可以使用了。只刷新网页可能仍会加载缓存的旧版按钮。
 
-```sh
-dsh plugin --profile <profile> add github:XiaoFeng7418/dsh-plugin-chat-mode
-```
-
-安装后打开新会话，在模式选择器里选 **Chat Mode（轻量增强）**。
-
-> **从 v0.5.0 及更早版本升级（v0.6.0 起）**：DSH 0.3 自带一个同名的「聊天模式」预设（preset id `chat`、Loader 行 `preset-chat`），而预设注册表对重复 id 直接报错。本插件因此改用 **preset id `chat-mode`**、Loader 行 `preset-chat-mode`、显示名 **Chat Mode（轻量增强）**，可与官方版并存。升级后请重新安装一次插件（或用桌面端「检查更新」），已有的 `chat` 会话不会自动迁移——在新会话里重选该模式即可；v0.5.0 与官方「聊天模式」共存时，后安装的那个会因 preset id 重复而装不上。
-
-> **兼容性**：`0.2.2-rc.1`（DSH Go 固定版本）、`0.2.2-rc.5`（桌面）与 `0.3.0` 均受支持；`0.3` 上工具掩蔽自动切换到 `deny` 枚举方案（详见 `docs/TECHNICAL.md`）。
+本插件与 DSH 0.3 自带的「聊天模式」可以并存，也不会改动 Standard 等预设。从 v0.5.0 或更早版本升级时，旧的 `chat` 会话不会自动迁移，请在新会话里选用 `chat-mode`。
 
 <details>
-<summary>其他安装方式（Release tgz / 固定版本 / 本地目录调试）</summary>
+<summary>CLI、发行包与本地开发安装</summary>
+
+按需选择一种方式。使用其他配置时，把 `desktop` 换成对应的 profile 名称。
 
 ```sh
-# 从 Release 的 .tgz 安装（不经过源码构建）
-dsh plugin --profile <profile> add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.2.0/dsh-plugin-chat-mode-0.2.0.tgz
+# 固定版本
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.0
 
-# 固定到某个版本
-dsh plugin --profile <profile> add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.2.0
+# 直接安装发行包
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.0/dsh-plugin-chat-mode-0.7.0.tgz
 
-# 本地开发：把目录直接链接进 profile
-dsh plugin --profile <profile> add /绝对路径/dsh-plugin-chat-mode
+# 使用默认分支的源码
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode
+
+# 挂载本地目录
+dsh plugin --profile desktop add /absolute/path/to/dsh-plugin-chat-mode
 ```
 
 </details>
 
-## 斜杠命令速查
+<details>
+<summary>DSH Go（安卓）与引擎兼容性</summary>
 
-在聊天框输入即可，**全部本地执行**：不花 token、不新建请求、不影响其他会话。
+在 DSH Go 侧栏切换到**网页界面**，通过 **插件 → +** 添加上面的 GitHub 地址并启用。新建会话时选择 **Chat Mode（轻量增强）**。原生界面不显示 DSH 的预设列表。
 
-| 命令 | 用途 |
+插件适配了 `0.2.2-rc.1`（DSH Go）、`0.2.2-rc.5` 与 `0.3.0-rc.1` 的工具接口。在部分版本中，`agent-teams` 会给每个智能体单独注册工具。无需多智能体协作时，可以在插件管理中停用它来减少输入量。详见[引擎差异](docs/TECHNICAL.md)。
+
+</details>
+
+## 在输入框里切换
+
+- **深度思考**在 `off` 与 `high` 之间切换。也可以在模型选择器或用 `/think` 细调。`low`、`high`、`max` 都会点亮按钮。
+- **智能搜索**为当前会话启用 `web_search` 和 `web_fetch`。点击开关本身不会请求模型，后续回答可以按需搜索和读取网页。
+- **图片与附件**可直接拖入对话。图片由宿主和模型处理，文本与 DOCX 会提取正文。超过 8,192 个字符的部分可按需分页读取。插件不加载超过 32 MiB 的文件，也不提取 PDF 和旧版 `.doc`，可改传截图或转换格式。
+
+两个开关只在本预设显示。切换时图标会像 DeepSeek 网页版一样收放或转动，途中反向切换会接着当前进度播放。启用系统的「减少动态效果」后，图标直接切换到最终状态。
+
+## 常用命令
+
+在聊天框里输入即可。这些命令由 DSH 在本地执行，不会额外请求模型。
+
+| 命令 | 作用 |
 | --- | --- |
-| `/chat` | 查看当前会话的风格、温度、联网开关与累计用量 |
-| `/chat savings` | 按本会话用量估算相对 Standard 省下的输入 token |
-| `/chat save` | 把当前设置写入 `~/.dsh/chat-mode.json`，新会话沿用 |
-| `/tone web\|empty\|concise\|creative` | 自然口语 / 不要系统提示 / 极简直答 / 脑暴润色 |
-| `/tone custom <文案>` | 用一段自定义短提示词（仅本会话） |
-| `/think on\|off\|low\|high\|max` | 深度思考：`on` = `high`（与网页端同档），切换后思考开启时不发送 temperature |
-| `/web on\|off` | 放行 `web_search` / `web_fetch` 两个联网工具，默认关闭 |
-| `/temp auto\|off\|0-1.5` | 温度：跟随风格默认 / 不发送 / 锁定数值 |
+| `/chat` 或 `/chat status` | 查看语气、温度、联网、思考档位、提示词长度和搜索通道。也可用来校准本机的搜索按钮 |
+| `/chat help` | 查看命令帮助 |
+| `/think on`、`/think off` | 开关思考，`on` 对应 `high` |
+| `/think low`、`/think high`、`/think max`、`/think auto` | 指定思考档位，或恢复适配器默认值 |
+| `/web on`、`/web off` | 开关智能搜索 |
+| `/tone web`、`/tone empty`、`/tone concise`、`/tone creative` | 自然对话、清空系统提示、简洁直答、创意发散 |
+| `/tone custom <文案>` | 使用自己的提示词 |
+| `/temp auto`、`/temp off`、`/temp 0.9` | 跟随语气、停发温度或指定 `0` 到 `1.5` 的数值。思考开启时不发送温度 |
+| `/chat savings` | 将本次会话的实际输入用量与设定的 Standard 基线比较 |
+| `/chat save` | 保存语气、自定义提示词、联网开关和明确指定的温度设置，不保存思考档位 |
 
-切换只影响当前会话，且保存在内存里；DSH 重启会回到配置文件默认值，想长期保留就用 `/chat save`。
+如果在另一台设备上操作过搜索开关，或重启后按钮与实际状态不一致，在当前客户端输入 `/chat` 即可同步。
 
-### 输入框按钮（v0.3.0，动效见 v0.4.1）
+## 能减少多少输入？
 
-在 **Chat Mode（轻量增强）** 模式下，输入框右侧还会出现两个和网页端一致的开关：
+在一台装有较多插件的桌面端上，用同一句话开启新会话时，从 Standard 切换到 `web-tone`，输入量由 **35,967 降到 1,880 tokens**，这次测量减少了约 **94.8%**。`empty` 档为 1,842 tokens。
 
-- **深度思考**：当前档位为 `low` / `high` / `max` 时高亮，点一下在 `off` 与 `high` 之间切换；
-- **联网**：对应 `/web on` / `/web off`，开启时才多出两个联网工具。
+<details>
+<summary>查看这次测量的用量截图</summary>
 
-按钮与斜杠命令、顶部模型胶囊共享同一份会话状态：手敲 `/think off` 或直接改模型档位，按钮会立刻跟着变；点按钮也等价于执行对应命令（不额外发模型请求）。切换到 Standard / PTC / 极简等模式时按钮自动隐藏，不污染工作模式输入框。
+| Standard | Chat Mode · web-tone |
+| :---: | :---: |
+| ![Standard 输入用量](assets/standard-36k.png) | ![Chat Mode 输入用量](assets/chat-mode-1.9k.png) |
 
-### 附件与图片（v0.4.0）
+</details>
 
-Chat 模式可以直接收图、收文档，不用切到 Standard：
+结果取决于插件、会话历史、附件和搜索状态。部分宿主会保留空的 `tools` 数组，其他插件也可能单独注入工具或上下文。`/chat savings` 默认按每次 35,967 个输入 token 估算。可用自己测得的 `savingsBaseline` 替换它，估算值不能用作账单。
 
-- **图片**走原生识图（≤1024 token/张），不需要任何工具；
-- **小文本**（≤8 KiB）直接内联进消息；
-- **DOCX** 零依赖抽正文；PDF 和老式 `.doc` 会给一句说明，建议截图上传或切标准模式；
-- 大文件先给前 8 KiB，剩下的由本步临时出现的 `read_attachment` 按需分页读取。
+## 配置与开发
 
-没有附件时请求依旧 `toolCount: 0`；附件只对当前这条消息有效，下一句纯文字立刻回到零工具。格式表、上限与安全边界见 [技术说明](docs/TECHNICAL.md#附件与图片v040)。
-
-## 在 DSH Go（安卓）上用
-
-1. 网页界面的 **插件 → +** 里填 `github:XiaoFeng7418/dsh-plugin-chat-mode`（或 Release `.tgz`、手机上的本地目录），安装后点「立即启用」。
-2. 原生界面只有 DSH Go 自己的「工作 / 伙伴小屋 / 酒馆」，不显示 DSH 模式；点侧栏 **切换到网页界面**，在新会话页的模式选择器里选 **Chat Mode（轻量增强）**。
-3. 轻聊不需要多智能体时，可在插件管理里**暂时停用 `agent-teams`**，减少它注册的工具与上下文。联网搜索已在实机验证（App 1.1.0 / 1.2.0，内置引擎 `0.2.2-rc.1`）：`/web on` 后约 +455 input tokens，走 `deepseek-official` 只计模型 token。
-
-细节与已知差异见 [技术说明](docs/TECHNICAL.md)。
-
-## 配置
-
-预设子行在设置页是**只读**的，调参写 `~/.dsh/chat-mode.json`（Windows：`C:\Users\<你>\.dsh\chat-mode.json`）：
+通常用 `/chat save` 就够了。也可以编辑 `~/.dsh/chat-mode.json`（设置了 `DSH_HOME` 时为 `$DSH_HOME/chat-mode.json`），重启后使用新默认值。
 
 ```json
 {
   "promptMode": "web-tone",
   "includeDate": true,
-  "temperature": 1.0,
-  "defaultThinking": "off"
+  "temperature": 1,
+  "defaultThinking": "off",
+  "webSearch": false
 }
 ```
 
-优先级：内置默认值 → `cordis.patch.yml` 行配置 → 该文件。完整字段、`traceFile` 诊断与请求体形态见 [技术说明](docs/TECHNICAL.md)；版本变更见 [CHANGELOG](CHANGELOG.md)。
-
-## 开发
+完整字段、诊断日志和请求示例见[技术说明](docs/TECHNICAL.md)。本地开发使用 Node.js 20+ 和 pnpm。
 
 ```sh
-pnpm install
+pnpm install --frozen-lockfile
 pnpm run typecheck
 pnpm test
 ```
 
-改完重新挂载即可：`dsh plugin --profile <name> add /绝对路径/dsh-plugin-chat-mode`（桌面端同路径重装会提示重启，换新目录安装可让运行中的应用重新加载）。
-
-`client.js` 是客户端插件：宿主按文件时间戳算出 `rev`，bundle 以 `immutable` 缓存。改了它必须**重启 DSH**（桌面端要连托盘一起退出）才会生效，浏览器硬刷新不够。
-
-## 致谢与许可
-
-插件机制、preset、`tools.restrict`、`agent/request` 钩子来自 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)；纯对话请求构造与思考模式开关的习惯参考了 [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo)。代码以 [MIT](LICENSE) 许可。
+插件基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的预设和客户端扩展机制，按钮设计参考 [DeepSeek Chat Demo](https://github.com/deepseek-ai/chat-demo)。采用 [MIT 许可](LICENSE)，第三方声明见 [NOTICE](NOTICE)。

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmdirSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -231,6 +231,38 @@ test('the loader reads the stored copy of the exact reference', async () => {
   const loaded = await load({ id: 'sha256:x', name: 'x.txt', bytes: 12 })
   assert.equal(loaded.bytes?.toString('utf8'), 'stored bytes')
   assert.deepEqual(seen, [{ attachmentId: 'sha256:x', name: 'x.txt', bytes: 12 }])
+})
+
+test('an oversize upload is skipped without opening the attachment store', async () => {
+  let requested = false
+  const load = createAttachmentLoader(() => { requested = true })
+  const result = await load({ id: 'sha256:big', name: 'big.txt', bytes: 32 * 1024 * 1024 + 1 })
+  assert.equal(requested, false)
+  assert.equal(result.bytes, undefined)
+  assert.match(result.reason ?? '', /larger than/)
+})
+
+test('the stored size limit also applies to uploads with missing size metadata', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'chat-mode-size-'))
+  const path = join(dir, 'stored')
+  writeFileSync(path, '')
+  t.after(() => { unlinkSync(path); rmdirSync(dir) })
+  truncateSync(path, 32 * 1024 * 1024 + 1)
+  const load = createAttachmentLoader(() => ({ fileHostPath: () => path }))
+  const result = await load({ id: 'sha256:big', name: 'big.txt', bytes: 0 })
+  assert.equal(result.bytes, undefined)
+  assert.match(result.reason ?? '', /larger than/)
+})
+
+test('failed attachment reads never include a host storage path in the model message', async () => {
+  const path = join(tmpdir(), 'chat-mode-test-unavailable', 'missing.txt')
+  const ref = { id: 'sha256:missing', name: 'upload.txt', bytes: 8 }
+  for (const fileHostPath of [() => path, () => { throw new Error(`missing ${path}`) }]) {
+    const loaded = await createAttachmentLoader(() => ({ fileHostPath }))(ref)
+    assert.equal(loaded.bytes, undefined)
+    assert.match(loaded.reason ?? '', /upload\.txt/)
+    assert.equal(describeAttachment(ref, loaded).includes(path), false)
+  }
 })
 
 test('a missing attachment service yields a note instead of a throw', async () => {

@@ -69,7 +69,7 @@ test('the /chat command names the isolated search channel in user terms', () => 
   const isolated = runChat({ ...DEFAULTS, webSearchProvider: 'deepseek-official' })
   assert.match(isolated, /预设内独立隔离/u)
   assert.match(isolated, /deepseek-official/u)
-  assert.match(isolated, /免按次费/u)
+  assert.doesNotMatch(isolated, /免按次费|¥/u)
   const inherited = runChat({ ...DEFAULTS, webSearchProvider: 'inherit' })
   assert.match(inherited, /跟随宿主/u)
 })

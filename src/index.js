@@ -151,11 +151,8 @@ export function apply(ctx, config = {}) {
     else ctx.tools.register(definition)
   }
 
-  // The two web tools are registered first: the scope-wide mask below keeps
-  // only these names, so the allow list must already see them. On rc.5 `when`
-  // hides them from declarations *and* dispatch unless the session turned web
-  // access on, which keeps the default request free of any `tools` field; on
-  // rc.1/0.3 the agent mask below is what keeps them out.
+  // Register our tools before restricting the preset to their names. On rc.5
+  // `when` gates both declarations and dispatch. Other engines use agent masks.
   try {
     for (const definition of webToolDefinitions(webRuntime(ctx, options), {})) {
       registerTool(definition, ({ agent }) => {
@@ -261,35 +258,25 @@ export function apply(ctx, config = {}) {
     // needs to override the persisted header value, the default path must not.
     const sendable = temperature !== null
       && shouldSendTemperature(effort, temperature, undefined, supportsThinking)
-    const canSend = sendable
-    const traceLine = {
+    const replace = sendable && (locked || resolved.temperature === undefined)
+    trace?.({
       via: 'agent/request',
       provider: resolved.provider,
       model: resolved.model,
       reasoningEffort: resolved.reasoningEffort ?? null,
       supportsThinking: supportsThinking ?? null,
-      modelKeys: current === undefined ? null : Object.keys(current),
+      modelKeys: current == null ? null : Object.keys(current),
       maxTokens: resolved.maxTokens ?? null,
-    }
-    if (locked) {
-      trace?.({ ...traceLine, temperature: canSend ? temperature : null, locked: true })
-      if (canSend) return { ...resolved, temperature }
+      temperature: replace ? temperature : sendable ? resolved.temperature : null,
+      locked,
+    })
+    if (replace) return { ...resolved, temperature }
+    // Drop any persisted temperature when thinking is enabled or /temp is off.
+    if (!sendable && resolved.temperature !== undefined) {
       const { temperature: _dropped, ...rest } = resolved
       return rest
     }
-    const accept = sendable && resolved.temperature === undefined
-    trace?.({ ...traceLine, temperature: accept ? temperature : resolved.temperature ?? null })
-    if (!accept) {
-      // Thinking requests must never carry a temperature. The harness persists
-      // the first request's temperature in the session header, so even the
-      // default (auto) path has to strip it once thinking is on.
-      if (resolved.temperature !== undefined && !sendable) {
-        const { temperature: _dropped, ...rest } = resolved
-        return rest
-      }
-      return resolved
-    }
-    return { ...resolved, temperature }
+    return resolved
   })
 
   // Provider-reported usage per session powers `/chat savings`. The waterfall
@@ -346,7 +333,7 @@ function defaultToNonThinking(agent, turn, warn, trace) {
   try {
     const current = agent?.model?.current?.()
     const applied = turn === 1
-      && current !== undefined
+      && current != null
       && current.reasoningEffort === undefined
       && isDeepSeekProvider(current.provider)
       && typeof current.model === 'string'

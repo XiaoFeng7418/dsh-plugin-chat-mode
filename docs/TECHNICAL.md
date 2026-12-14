@@ -6,14 +6,14 @@
 
 ## 工作原理
 
-- **模式就是 preset 行**：`cordis.patch.yml` 插入 `preset-chat-mode` 行（`@deepseek-ai/dsh-agent-preset`，`config.id: chat-mode`），它的 `plugins` 就是该模式的全部子插件——不列任何 `tool-*` 行，所以预设本身不声明工具。
+- **预设与工具**：`cordis.patch.yml` 插入 `preset-chat-mode` 行（`config.id: chat-mode`）。它不挂载常规工作工具。`chat-mode` 插件按会话和当前消息决定是否提供联网与附件工具。
 - **系统提示整体替换**：`chat-mode` 行注册一个 `complete: true` 的 system-prompt section，`assemble()` 之后它成为唯一的 section，Harness 身份、工程规范、persona 段落全部被丢弃。`text` 是个函数，按 `context.agent` 读取会话状态，所以同一个 section 能给不同会话不同语气。`empty` 档的文本为空，序列化时 `system` 字段直接消失。
 - **环境快照**：调用 `suppressRuntimeContext()`，OS / Git / cwd / 文件树上下文不再进入提示词。其他插件以 **user 消息**方式注入的内容（工作目录 reminder、记忆插件提示块）不受影响，仍会出现在上下文里。
-- **零工具是两层保证**：预设不声明工具只解决「本模式自己的工具」；部署级插件（agent-teams、MCP、记忆、检索等）注册的**全局**工具必须由插件在 preset scope 上 `tools.restrict({ deny })` 掩蔽，并在每个 agent 的首步再掩蔽一次，防止插件延迟注册。掩蔽名单会排除本模式自己的 `web_search` / `web_fetch`。
+- **过滤继承的工具**：在预设和智能体两层调用 `tools.restrict`，优先使用 `allow`，必要时改用 `deny` 或空的 `allow`。直接注册在智能体上的工具可能保留，具体取决于引擎，见下表。
 - **温度**：`agent/request` waterfall 里给调用配置补 `temperature`。仅非思考请求发送；思考开启时即使配置里 pin 了温度也会被剔除。该钩子在上游已标记 deprecated（每次请求的控制项「没有替代 API」），未来若被移除，这个选项会静默失效但不会中断聊天。
 - **压缩**：preset 内挂标准 `compaction-basic` 后端，只在上下文压力下触发，普通轮次不往系统提示里加内容。
 - **不改默认预设**：新增 Loader / preset id（`preset-chat-mode` / `chat-mode`），不覆写 `standard` / `ptc` / `minimal` 等既有行——Cordis patch 对同名 id 是整块替换，所以这里坚持用新 id。
-- **安装不动 `node_modules`**：`dsh plugin add` 把包写进 profile 依赖与 `dsh.profile.bundles`，bundle 的 `dsh.bundle.patch` 指向 `cordis.patch.yml`，Loader 启动时插入 `preset-chat-mode` 行。
+- **安装流程**：`dsh plugin add` 把包写进 profile 依赖与 `dsh.profile.bundles`，bundle 的 `dsh.bundle.patch` 指向 `cordis.patch.yml`，Loader 启动时插入 `preset-chat-mode` 行。
 
 ## 请求体形态
 
@@ -21,28 +21,22 @@
 
 | 字段 | 标准模式 | Chat 模式（`web-tone`） |
 | --- | --- | --- |
-| `system` | 上万字符工作流规则 + 环境快照 | 61 字语气提示（英文 253 字符） |
-| `tools` | 约 20–103 个 schema（视安装插件而定） | 不存在（`empty` 与 `web-tone` 都一样） |
+| `system` | 上万字符工作流规则 + 环境快照 | 简短的中文语气提示，要求用提问者的语言回答 |
+| `tools` | 约 20–103 个 schema（视安装插件而定） | 按需放行搜索和附件工具，无工具时仍可能为 `[]` |
 | `thinking` | 默认 `enabled`、effort `high` | 默认 `disabled` |
 | `temperature` | 不发送（服务端默认） | `1` |
 | `max_tokens` | Harness 配置的上限 | 同一上限（本插件不修改） |
 
 `promptMode: "empty"` 时 `system` 字段不存在。
 
-三个非空风格（`web-tone`／`concise`／`creative`）会在最前面加一句本地日期
-
-`今天是 YYYY-MM-DD。`：粒度只到「日」，同一个自然日里前缀完全不变，所以 DeepSeek 的
-
-前缀缓存不会因为时间流逝而失效；跨天时才会重建一次。`includeDate: false` 可关掉，
-
-`promptMode: empty` 与 `custom` 永远不加日期。
+`web-tone`、`concise` 和 `creative` 默认带有本地日期前缀 `今天是YYYY-MM-DD。`。前缀在同一天保持不变，避免逐分钟改变提示词。设置 `includeDate: false` 可以关闭日期。`empty` 与 `custom` 始终不加日期。
 
 ### 引擎版本差异（`rc.1` / `rc.5` / `0.3`）
 
-| 现象 | `rc.5`（桌面） | `rc.1`（DSH Go 固定版本） | `0.3`（`dsh-v0.3.0-alpha.1` 起，最新 `dsh-v0.3.0-rc.1`） |
+| 现象 | `rc.5`（桌面） | `rc.1`（DSH Go 固定版本） | `0.3`（`dsh-v0.3.0-alpha.1` 至 `dsh-v0.3.0-rc.1`） |
 | --- | --- | --- | --- |
 | 无工具时的请求体 | 仍有空 `"tools": []`（约 15 字节、不含 schema，`dsh-llm` 层产生，插件无法移除） | 同上 | 同上 |
-| 全局工具掩蔽 | `allow` 收紧到本模式自己的两个工具 | 同左 | 预设作用域本来就不可能 `allow` 自己的名字（引擎只拿继承层名单校验），这条路径失败后改走 **deny 枚举**，逐名 `deny` 非本模式的工具；挂载时该作用域还没有选中 root，`getAll()` 会抛错，于是退到 **`allow: []`**——限制只过滤继承层，本层注册的联网/附件工具照常可见 |
+| 全局工具掩蔽 | `allow` 收紧到本模式的联网和附件工具 | 同左 | 预设作用域本来就不可能 `allow` 自己的名字（引擎只拿继承层名单校验），这条路径失败后改走 **deny 枚举**，逐名 `deny` 非本模式的工具；挂载时该作用域还没有选中 root，`getAll()` 会抛错，于是退到 **`allow: []`**——限制只过滤继承层，本层注册的联网/附件工具照常可见 |
 | 工具枚举 | `tools.definitions()` | 无（只能 `allow`） | `definitions()` 已移除，改用 `tools.getAll(scope)`；scope 是引擎内部的不透明键，插件只能取全局视图 |
 | `register` 的 `when` 选项 | 支持 | 不支持（恒定注册，靠 `allow` 隐藏） | 不支持：`register` 只收一个参数，第二条会被静默忽略；插件只在提供 `definitions()` 的 `rc.5` 上传 `when`，其余版本靠 agent 级 `allow` 掩蔽 |
 | `agent-teams` 的 9 个工具 | 全局注册，可被 `tools.restrict` 移除 | 注册在**每个 agent 自己的 scope**，`tools.restrict` 按设计只作用于全局，无法移除 | 同 rc.1 |
@@ -82,7 +76,7 @@ effort = options.reasoningEffort
 | --- | --- | --- | --- |
 | `promptMode` | `web-tone`、`empty`、`concise`、`creative`、`custom` | `web-tone` | 系统提示风格 |
 | `customPrompt` | 字符串 | `""` | `promptMode: custom` 时使用 |
-| `includeDate` | `true` / `false` | `true` | 给 `web-tone`／`concise`／`creative` 前置「今天是 YYYY-MM-DD。」；`empty` 与 `custom` 永不加 |
+| `includeDate` | `true` / `false` | `true` | 给 `web-tone`／`concise`／`creative` 前置「今天是YYYY-MM-DD。」；`empty` 与 `custom` 永不加 |
 | `temperature` | `0`–`1.5` 的数字或 `null` | `1` | `off` 档发送；`auto`／未记录档位时仅当模型目录明确 `supportsThinking === false` 才发送（未知不发）；`null` 永不发送 |
 | `creativeTemperature` | `0`–`1.5` | `1.28` | `creative` 风格且温度仍是 `auto` 时使用 |
 | `webSearch` | `true` / `false` | `false` | 新会话默认是否放行联网工具 |
@@ -105,42 +99,38 @@ effort = options.reasoningEffort
 
 - `defaultThinking: off` 只作用于还没有记录思考档位的会话首轮，且只在 DeepSeek 路由上；恢复/继续的会话保留原有记录，你之后在界面里的选择优先。
 - 插件每次请求都会读取当前档位，所以在界面里打开思考后，它立刻停止注入 `temperature`。
-- 会话内切换只保存在内存；DSH 重启回到配置文件默认值，`/chat save` 才会持久化。
+- 会话的语气、温度和搜索设置保存在内存中。`/chat save` 将语气、自定义提示、联网开关和显式指定的温度写入配置。思考档位由宿主的模型选择记录管理。
 
-## 客户端半（v0.3.0 的输入框按钮）
+## 输入框按钮与动画
 
-浏览器侧不能直接 `import` 插件源码：宿主把 `dsh.client` 声明的包拼成 **classic script**（`document.createElement('script')`，不是 `type="module"`），脚本必须自己调用 `window.__ModuleLoader__.load({ id, factory })` 注册一个工厂；工厂第一次被 materialize 时执行，`require('react')` 由浏览器的模块表提供，所以无需打包也能写。
+宿主以普通脚本加载 `client.js`。脚本通过 `window.__ModuleLoader__.load({ id, factory })` 注册，从宿主取用 React。客户端扫描器只读取已激活的 Loader 行，因此补丁提供根级 `chat-mode-client` 行。`clientOnly: true` 让服务端跳过该行的智能体初始化。
 
-实现要点：
+- **布局**：组件挂载到 `conversation.input.left`，只有 `agentPreset` 投影为 `chat-mode` 时才渲染。按钮靠近附件入口，不随右侧模型档位的文字宽度移动。切换会话会重建组件，避免继承上个会话的动画和请求状态。
+- **深度思考**：通过 `useSyncExternalStore` 订阅当前会话的模型目录，读取 `pending ?? current`。点击调用 `directory.select()`，选档失败后宿主清除 `pending`，按钮回到原档位。
+- **智能搜索**：按钮调用 `remote.commands.execute(sessionId, line, [])`。只有 `ok` 为真且 `value.result.kind` 为 `success` 才保存新状态。手动输入命令时，按 `command/executed(sessionId, name, result)` 的位置参数读取 `/web` 和 `/chat` 状态回执，忽略帮助和错误文本。
+- **同步范围**：宿主没有提供搜索开关的实时投影。`localStorage` 只缓存本客户端最后确认的选择。在其他设备改过开关或宿主重启后，可以输入 `/chat` 重新同步。
 
-- `client.js` 全文是 classic script，没有顶层 `import` / `export`（有的话整段语法错误、槽位永远为空）。
-- 客户端半只认 **Loader 里的真实行**；preset 子行不在其中，所以 `cordis.patch.yml` 额外加了一条根级的 `chat-mode-client` 行（`config.clientOnly: true`），宿主半见到这个标记会立刻返回，避免与 preset 行重复注册。
-- 挂载点：`ctx.slots.inject('conversation.input.right', () => ctx.slots.register({ name, id, order, inject(sessionId) { … } }, Component))`；`inject` 是拿会话级数据的入口。
-- 「深度思考」读 `modelDirectories.directoryFor(sessionId).store`（与顶部模型胶囊同一 store，天然双向同步），点击走 `directory.select({ …, reasoningEffort })`。
-- 「联网」走 `ctx.remote.commands.execute(sessionId, '/web on' | '/web off', [])`，等价于本地命令、不产生模型请求；同时用 `localStorage` 记住开关意图，因为宿主没有把「本会话是否放行联网」投影给客户端。
-- 用 `sessions.binding(id).session.projections.faceOf('agentPreset')` 判断当前 preset，仅 `chat-mode` 时渲染；其它模式返回 `null`，不污染工作模式。
+图标使用 `14 × 14` 的 SVG 坐标系。`useIconMotion` 通过 Web Animations API 在 420 毫秒内插值。思考图标的两条椭圆保持 ±45°，短半径从 3.36 收到 1.73，最窄时刻相差约 100 毫秒。中心点单独缩放。地球图标固定外圈、赤道和两极，三条经线通过调整贝塞尔曲线的横坐标移动。第 210 毫秒，中间的经线穿过球心，保持可见。
 
-已知差异：如果同一个会话在另一个客户端里执行了 `/web on|off`，本按钮要到下一次 `command/executed` 或重开页面才同步；`thinking` 则始终与模型 store 同步。
+反向切换时沿用原动画的播放进度。首次渲染、启用「减少动态效果」或浏览器不支持动画时，直接展示对应的静态图标。修改客户端脚本后需要完整重启 DSH，包括退出系统托盘，以便宿主更新缓存版本。
 
 ## 为什么预设子插件在 UI 里只读
 
 DSH 的 settings 表单只覆盖「active、可唯一寻址的 profile entry」的 volatile 字段；preset 子行属于预设定义的一部分，插件清单里显示为「由 agent preset 提供」，不提供编辑表单——这是为了避免一个模式的行为被本地改动悄悄覆盖。因此调参走用户覆盖文件，而不是在界面上改 preset 行。
 
-## 附件与图片（v0.4.0）
+## 附件与图片
 
-请求里没有附件时，本模式与之前完全一致：`tools` 不出现，附件的处理开销为 **0 token**。只有当前这条用户消息带有上传文件时，本步才会多出一个 `read_attachment`（约 85 token 的 schema），并在 `agent/pre-step` 里把它的 `file` 块就地换成文本。
+`agent/pre-step` 将当前用户消息中的文件块转换为可读文本。`read_attachment` 只接受该消息里允许的 `attachment_id`，不接收本地路径。下一条纯文本消息会清除附件列表，不影响独立的联网开关或宿主工具。
 
-| 类型 | 走法 | 结果 |
-| --- | --- | --- |
-| 图片（png/jpg/webp/gif） | 宿主原生多模态，不经过本插件 | 原样以 image 块发出，≤1024 token/张 |
-| 纯文本（txt/md/json/csv/源码…） | 内容 ≤8 KiB 直接内联 | 模型直接读到，无需调用工具 |
-| DOCX | 零依赖读取 `word/document.xml`（`zlib.inflateRawSync`，单段解压上限 8 MiB） | 段落/表格文字内联，`&amp;` 等实体还原 |
-| PDF / 老式 `.doc` / 其它二进制 | 不抽取，给一行诚实说明 | 建议截图上传（原生识图）或切到 Standard 模式 |
-| 大文件（>8 KiB 文本或 >32 MiB） | 内联前 8 KiB，其余用 `read_attachment(offset, limit)` 分页 | 模型按需续读，不阻塞首轮 |
+| 类型 | 处理方式 |
+| --- | --- |
+| 图片 | 保留原生图片块，由宿主与模型处理 |
+| 文本、源码、CSV 等 | 默认内联前 8,192 个 UTF-16 代码单元，余下内容按 `offset` 和 `limit` 分页。单次最多 32,768 个代码单元 |
+| DOCX | 从 `word/document.xml` 提取段落与表格文字，解压上限为 8 MiB，提取后沿用文本分页规则 |
+| PDF、旧版 `.doc` 或其他二进制文件 | 不抽取正文，建议转为支持的格式、上传截图或使用 Standard |
+| 大于 32 MiB 的文件 | 不解析，请拆分上传或使用 Standard |
 
-安全性：工具只接受**本会话当前用户消息**里的 `attachment_id`（`sha256:…`），路径完全不经手；`/web on` 时放行列表是 `web_search` + `web_fetch` + `read_attachment`，其它任何工具（含 `bash`、`working_directory`）依旧不可见。用户下一条纯文字消息进来时，白名单清空，请求立刻回到 `toolCount: 0`。
-
-唯一可见副作用：为了让模型读到内容，当前消息的 `file` 块被替换成文本，会话气泡里会显示这段抽取结果（历史消息不改写）。这样做的原因很直接——文本会随会话一起保留，多轮追问（“刚才第三段说了什么”）不必重新上传；内联上限 8 KiB，超出部分走分页读取，所以体积始终可控。如果你更在意气泡干净，可以在 Standard 模式处理同一份文件。
+替换后，提取的文本可能直接显示在会话气泡里，便于后续追问。既有历史消息不会被改写。
 
 ## 已知限制
 
@@ -148,7 +138,7 @@ DSH 的 settings 表单只覆盖「active、可唯一寻址的 profile entry」�
 - 思考默认关闭是插件策略，不是 DSH 的限制；想默认跟随适配器就设 `defaultThinking: follow-ui`。
 - `empty` 档首条消息仍会触发一次会话标题生成小请求（DSH 自带行为，约 64 token 上限），与模式无关。
 - 需要支持 preset roster 的 DSH 构建：桌面端（Web 界面）可用；`dsh headless` 不组合 preset，无法使用。
-- `rc.1` 上残留的 9 个工具（`list_agents`、`send_message`、`wait_agent`、`team_task_*` 等）无法由插件移除，实用做法是临时停用 `agent-teams`。
+- 在 `0.2.2-rc.1` 与 `0.3.0-rc.1` 上，`agent-teams` 直接注册的 9 个工具（`list_agents`、`send_message`、`wait_agent`、`team_task_*` 等）无法由插件移除，实用做法是临时停用 `agent-teams`。
 
 ## 开发
 

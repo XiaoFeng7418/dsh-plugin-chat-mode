@@ -10,12 +10,9 @@
 # This bundle therefore uses `chat-mode` / `preset-chat-mode`, which keeps both
 # presets installable side by side.
 #
-# A preset's `plugins` array is the complete agent tree for that mode. This one
-# declares no `tool-*` rows at all, which is why a chat request carries no tool
-# schemas: the loop drops `tools` from the header when the registry is empty.
-# Global tools contributed by deployment plugins cannot be unregistered here, so
-# the `chat-mode` row masks them on each agent's scope as well; see README.
-# Everything configurable lives on the single `chat-mode` row.
+# This preset omits the usual work tools. Its chat-mode row filters inherited
+# tools and exposes search and attachment tools when needed. Some engines also
+# register tools directly on agents. See the technical notes for details.
 - insert:
     # The browser half is discovered by the client-module scanner from an
     # *active Loader row* whose package declares `dsh.client`. Preset child rows
@@ -30,7 +27,7 @@
       config:
         id: chat-mode
         name: Chat Mode（轻量增强）
-        description: 无工具、无工作流提示词、无环境快照的日常聊天模式（支持识图与文本/Word 附件）。
+        description: 轻量日常对话，支持深度思考、智能搜索、识图与文本和 DOCX 附件。
         order: 4
         plugins:
           - id: chat-mode
@@ -40,11 +37,8 @@
               temperature: 1
               defaultThinking: off
               webSearchProvider: deepseek-official
-          # Chat searches run through an isolated `web` runtime pinned to the
-          # DeepSeek model-backed search (`deepseek-official`), which is billed
-          # as model tokens instead of a per-call Search API fee. Isolating the
-          # service keeps the user's global Web settings and Standard mode
-          # untouched.
+          # The preset has its own search provider. Leave the user's global
+          # Web settings and Standard mode untouched.
           - id: chat-web
             name: cordis:group
             group: true

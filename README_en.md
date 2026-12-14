@@ -1,139 +1,123 @@
-[English](README_en.md) | [简体中文](README.md)
+<h1 align="center">Chat Mode for DeepSeek Harness</h1>
 
-# dsh-plugin-chat-mode
+<p align="center"><a href="README.md">简体中文</a> · English</p>
 
-[![CI](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/XiaoFeng7418/dsh-plugin-chat-mode)](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<p align="center">
+  <a href="https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/latest"><img src="https://img.shields.io/github/v/release/XiaoFeng7418/dsh-plugin-chat-mode?color=3863fd" alt="GitHub release"></a>
+  <a href="https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/actions/workflows/ci.yml"><img src="https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT"></a>
+</p>
 
-A minimal, **tool-free, low-token** `Chat` mode for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH): same harness, same sessions and UI — just without what an everyday conversation does not need.
+<p align="center">Chat in DSH without the workflow prompt or environment snapshot. Switch on DeepThink and Search when you need them.</p>
 
-**Standard mode (36K tokens / ¥0.0361)**
+<p align="center"><img src="assets/toggles.gif" width="430" alt="DeepThink and Search turning on and off in the Chinese composer"></p>
 
-![Standard mode, 36K tokens](assets/standard-36k.png)
+<p align="center"><a href="#install-or-update">Install or update</a> · <a href="#commands">Commands</a> · <a href="docs/TECHNICAL_en.md">Technical notes</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
-**Chat mode (1.9K tokens / ¥0.0021)**
+## Install or update
 
-![Chat mode, 1.9K tokens](assets/chat-mode-1.9k.png)
+In the desktop app, open **Plugins → Add plugin** and paste the address for [v0.7.0](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.0).
 
-| | Standard | Chat (`web-tone`) | Chat (`empty`) |
-| --- | --- | --- | --- |
-| `tools` field | 103 schemas | **absent** | **absent** |
-| `system` | 14,476 characters | 61 characters (253 for the English tone line) | **empty (field absent)** |
-| thinking | on, effort `high` | off by default | off by default |
-| `temperature` | not sent | **1.0** | **1.0** |
-| input tokens | 35,967 | **1,880** | **1,842** |
-
-About **19x fewer input tokens**, with no tool schemas in the request at all. Numbers come from one desktop install with several plugins loaded; absolute values vary, the ratio and the absent `tools` field do not. **No default preset is modified**: Standard, PTC, Minimal, Creative and any preset you installed stay untouched.
-
-## Install
-
-**Desktop app**: open **Plugins → Add plugin** and enter
-
-```
-github:XiaoFeng7418/dsh-plugin-chat-mode
+```text
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.0
 ```
 
-**CLI / other DSH clients**:
+Quit DSH completely, including the system tray, and reopen it. Start a conversation and select **Chat Mode (lightweight+)**. Look for two buttons on the left of the composer. A browser refresh alone may keep the old client bundle.
 
-```sh
-dsh plugin --profile <profile> add github:XiaoFeng7418/dsh-plugin-chat-mode
-```
-
-Then start a new chat and pick **Chat Mode (lightweight+)** in the mode switcher.
-
-> **Upgrading from v0.5.0 or earlier (v0.6.0+)**: DSH 0.3 ships its own chat preset with the id `chat` and the loader row `preset-chat`, and the preset registry throws on a duplicate id. This plugin therefore uses **preset id `chat-mode`**, loader row `preset-chat-mode` and the display name **Chat Mode (lightweight+)** so both can be installed. Re-install the plugin once after upgrading (or use *Check for updates*); existing `chat` sessions are not migrated automatically — just pick the mode again in a new chat. With v0.5.0 installed next to the official chat preset, whichever is installed second fails on the duplicate preset id.
-
-> **Compatibility**: `0.2.2-rc.1` (pinned by DSH Go), `0.2.2-rc.5` (desktop) and `0.3.0` are all supported; on `0.3` the tool mask automatically switches to a `deny` enumeration (see `docs/TECHNICAL_en.md`).
+This plugin coexists with the built-in `chat` preset in DSH 0.3 and leaves Standard and other presets untouched. If you are upgrading from v0.5.0 or earlier, choose `chat-mode` in a new conversation. Existing `chat` sessions do not migrate automatically.
 
 <details>
-<summary>Other install paths (release tarball / pinned version / local checkout)</summary>
+<summary>CLI, release archive and local development</summary>
+
+Choose one command. Replace `desktop` with your profile name if needed.
 
 ```sh
-# packaged release tarball (no source build)
-dsh plugin --profile <profile> add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.2.0/dsh-plugin-chat-mode-0.2.0.tgz
+# Pin the release
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.0
 
-# pin a release
-dsh plugin --profile <profile> add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.2.0
+# Install the release archive
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.0/dsh-plugin-chat-mode-0.7.0.tgz
 
-# local development (links the directory into the profile)
-dsh plugin --profile <profile> add /absolute/path/to/dsh-plugin-chat-mode
+# Install from the default branch
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode
+
+# Link a local directory
+dsh plugin --profile desktop add /absolute/path/to/dsh-plugin-chat-mode
 ```
 
 </details>
 
-## Slash commands
+<details>
+<summary>DSH Go on Android and engine compatibility</summary>
 
-Type them in the composer. Everything runs **locally**: no tokens, no extra request, no effect on other sessions.
+Switch to the **web interface** from the DSH Go sidebar. Under **Plugins → +**, add the GitHub address above and enable the plugin. Choose **Chat Mode (lightweight+)** in a new conversation. The native interface does not list DSH presets.
+
+The plugin supports the tool interfaces in `0.2.2-rc.1` (DSH Go), `0.2.2-rc.5` and `0.3.0-rc.1`. On some engines, `agent-teams` registers tools directly on individual agents. If you do not use teams, disabling that plugin can further reduce input size. See the [engine notes](docs/TECHNICAL_en.md).
+
+</details>
+
+## In the composer
+
+- **DeepThink** switches between `off` and `high`. The button also reflects `low`, `high` or `max` selected through the model picker or `/think`.
+- **Search** enables `web_search` and `web_fetch` for the current conversation. Clicking the button makes no model call. Subsequent replies can use the web as needed.
+- **Images and files** can go straight into the conversation. The host and model handle images. Text and DOCX files include the first 8,192 characters inline, with the rest available on demand. Files over 32 MiB are skipped. For PDFs and legacy `.doc` files, send a screenshot or convert the file first.
+
+Both buttons appear only in this preset. The icons follow the motion of the DeepSeek web composer and can reverse mid-animation. With reduced motion enabled, they switch directly to their final state.
+
+## Commands
+
+Type these commands into the composer. DSH handles them locally without calling the model.
 
 | Command | Effect |
 | --- | --- |
-| `/chat` | Show this session's tone, temperature, web switch and usage |
-| `/chat savings` | Estimate input tokens saved this session against the Standard baseline |
-| `/chat save` | Persist the current choice into `~/.dsh/chat-mode.json` for new sessions |
-| `/tone web\|empty\|concise\|creative` | Natural chat / no system prompt / terse / brainstorm |
-| `/tone custom <text>` | Use a short custom system prompt for this session |
-| `/think on\|off\|low\|high\|max` | Deep thinking: `on` = `high` (the web client's level); no temperature is sent while it is on |
-| `/web on\|off` | Allow the `web_search` / `web_fetch` tools (off by default) |
-| `/temp auto\|off\|0-1.5` | Temperature: follow the tone default / never send / pin a value |
+| `/chat` or `/chat status` | Show tone, temperature, web access, thinking level, prompt length and search provider. Also refreshes the local Search button |
+| `/chat help` | List commands |
+| `/think on`, `/think off` | Toggle thinking. `on` selects `high` |
+| `/think low`, `/think high`, `/think max`, `/think auto` | Choose an effort level or restore the adapter default |
+| `/web on`, `/web off` | Toggle Search |
+| `/tone web`, `/tone empty`, `/tone concise`, `/tone creative` | Choose conversational, no system prompt, direct answers or brainstorming |
+| `/tone custom <text>` | Supply a custom prompt |
+| `/temp auto`, `/temp off`, `/temp 0.9` | Follow the tone, omit temperature or set a value from `0` to `1.5`. Thinking requests omit temperature |
+| `/chat savings` | Compare recorded input usage with the configured Standard baseline |
+| `/chat save` | Save tone, custom prompt, web access and any explicit temperature setting. Thinking level stays with the session |
 
-Switches live in memory for the current session only; a DSH restart falls back to the configured defaults — run `/chat save` to keep a choice.
+If you changed web access on another device or the button looks stale after restarting DSH, run `/chat` in the current client to sync it.
 
-### Composer toggles (v0.3.0, motion refreshed in v0.4.1)
+## How much input does it save?
 
-In **Chat Mode (lightweight+)** mode two switches appear to the right of the composer, the same way the web client does it:
+On one desktop with many plugins installed, the same opening message used **35,967 input tokens in Standard and 1,880 in `web-tone`**, a **94.8%** reduction in that setup. The `empty` tone used 1,842 tokens.
 
-- **Think**: highlighted while the level is `low` / `high` / `max`; a click flips between `off` and `high`;
-- **Web**: the button for `/web on` / `/web off`; only then are the two web tools offered.
+<details>
+<summary>View the usage screenshots from that comparison</summary>
 
-Both buttons read and write the same per-session state as the slash commands and the model chip, so typing `/think off` (or picking another reasoning level) updates them immediately, and clicking one is equivalent to running the command — no extra model request. They disappear in Standard / PTC / Minimal and other presets, so work modes keep their composer untouched.
+| Standard | Chat Mode · web-tone |
+| :---: | :---: |
+| ![Standard input usage](assets/standard-36k.png) | ![Chat Mode input usage](assets/chat-mode-1.9k.png) |
 
-### Attachments and images (v0.4.0)
+</details>
 
-Chat mode accepts images and documents without switching to Standard:
+Plugins, history, attachments and search all affect the result. Some hosts serialize an empty `tools` array. Other plugins can still add tools or context. `/chat savings` uses a default baseline of 35,967 input tokens per call. Set `savingsBaseline` to your own measurement for a more useful estimate. Actual billing can differ.
 
-- **Images** use native vision (≤1024 tokens each) and need no tool at all;
-- **Small text** (≤8 KiB) is inlined into the message;
-- **DOCX** text is extracted with zero dependencies; PDF and legacy `.doc` get one honest note and a suggestion to send a screenshot or use Standard mode;
-- Large files show the first 8 KiB and page the rest through `read_attachment`, which only exists for that step.
+## Configuration and development
 
-With no attachment the request stays at `toolCount: 0`, and the allow list is bound to the current message: the next text-only turn returns to zero tools immediately. Format table, limits and the safety boundary live in [the technical notes](docs/TECHNICAL_en.md#attachments-and-images-v040).
-
-## On DSH Go (Android)
-
-1. In the web UI open **Plugins → +**, enter `github:XiaoFeng7418/dsh-plugin-chat-mode` (or a release tarball / a local directory on the phone), install, then tap "enable".
-2. The native UI only offers DSH Go's own modes; tap **Switch to web interface** in the sidebar and pick **Chat Mode (lightweight+)** in the new-session mode picker.
-3. For casual chat you can temporarily disable **`agent-teams`** in the plugin manager to drop its extra tools and context. Web search was verified on-device (app 1.1.0 / 1.2.0, bundled engine `0.2.2-rc.1`): `/web on` adds about **+455 input tokens** and uses `deepseek-official` server search, billed as model tokens only.
-
-See [TECHNICAL_en](docs/TECHNICAL_en.md) for details and known differences.
-
-## Configuration
-
-Preset sub-rows are **read-only** in the settings UI, so tune the mode with `~/.dsh/chat-mode.json` (`$DSH_HOME/chat-mode.json`):
+Use `/chat save` for common settings. You can also edit `~/.dsh/chat-mode.json` (or `$DSH_HOME/chat-mode.json` if set) and restart DSH to load new defaults.
 
 ```json
 {
   "promptMode": "web-tone",
   "includeDate": true,
-  "temperature": 1.0,
-  "defaultThinking": "off"
+  "temperature": 1,
+  "defaultThinking": "off",
+  "webSearch": false
 }
 ```
 
-Priority: built-in defaults → row config in `cordis.patch.yml` → this file. Full option table, `traceFile` diagnostics and request shape live in [TECHNICAL_en](docs/TECHNICAL_en.md); changes per version are in [CHANGELOG](CHANGELOG.md).
-
-## Development
+See the [technical notes](docs/TECHNICAL_en.md) for all options, diagnostics and request examples. Local development requires Node.js 20+ and pnpm.
 
 ```sh
-pnpm install
+pnpm install --frozen-lockfile
 pnpm run typecheck
 pnpm test
 ```
 
-Re-mount after changes: `dsh plugin --profile <name> add /absolute/path/to/dsh-plugin-chat-mode` (re-installing the same path in the desktop app asks for a restart; installing from a fresh directory reloads the running app).
-
-`client.js` is a client half: the Host derives its `rev` from the file timestamps and serves bundles as `immutable`. Any edit therefore needs a DSH restart (on desktop, quit the app completely, tray included) — a browser hard refresh is not enough.
-
-## Credits and license
-
-Preset/bundle conventions, `tools.restrict` and the `agent/request` hook come from [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness); request-shape conventions were informed by [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo). Code is [MIT](LICENSE).
+Built on the preset and client APIs of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Button design draws on [DeepSeek Chat Demo](https://github.com/deepseek-ai/chat-demo). Released under [MIT](LICENSE). See [NOTICE](NOTICE) for third-party credits.

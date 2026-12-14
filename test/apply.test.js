@@ -661,3 +661,37 @@ test('definitions() wins over getAll() when both are available', () => {
   })
   assert.deepEqual(h.presetRestrictions, [{ deny: ['bash'] }])
 })
+
+test('/chat follows the model seat after a previous /think command', () => {
+  const h = harness()
+  const { agent } = fakeAgent()
+  h.run('think', agent, 'high')
+  agent.model.select({ ...agent.model.current(), reasoningEffort: 'off' })
+  assert.match(h.run('chat', agent, '').text, /thinking=off/)
+})
+
+test('a null model selection is safe even when tracing a dropped header temperature', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'chat-mode-log-')), 'request.jsonl')
+  const h = harness({}, { traceFile: file })
+  const agent = { ...fakeAgent().agent, model: { current: () => null } }
+  const request = h.listeners.get('agent/request')
+  const response = await request({ agent }, async () => ({ model: 'model', temperature: 1 }))
+  assert.equal('temperature' in response, false)
+  const log = JSON.parse(readFileSync(file, 'utf8').trim().split('\n').at(-1) ?? '{}')
+  assert.equal(log.modelKeys, null)
+  assert.equal(log.temperature, null)
+})
+
+test('/web and /chat report the same provider without hardcoded fees or token counts', () => {
+  for (const webSearchProvider of ['inherit', 'deepseek-official']) {
+    const h = harness({ webSearchProvider })
+    const { agent } = fakeAgent()
+    const status = h.run('chat', agent, '').text
+    const receipt = h.run('web', agent, 'on').text
+    assert.match(receipt, /^联网已开启：.*web_search.*web_fetch/u)
+    assert.equal(receipt.split('\n').at(-1), status.split('\n').at(-1))
+    assert.match(receipt, webSearchProvider === 'inherit' ? /跟随宿主/u : /deepseek-official/u)
+    assert.doesNotMatch(receipt, /免按次费|¥|455/u)
+    assert.match(h.run('web', agent, 'off').text, /^联网已关闭：/u)
+  }
+})

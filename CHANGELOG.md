@@ -4,6 +4,31 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-14
+
+### Changed
+
+- DeepThink now pulses its centre and compresses two fixed diagonal orbits in
+  sequence. Search moves three continuous meridians through the centre of the
+  globe. Both 420 ms animations reverse in place and respect reduced motion.
+- Moved the controls to the left of the composer to keep them still when the
+  model selector changes width. Updated pill spacing, labels and hover feedback.
+- Added a preview rendered from the new controls to both READMEs and clarified installation,
+  attachment limits and the scope of the input-token comparison.
+
+### Fixed
+
+- Follow pending model selections immediately and restore the previous state on
+  failure. `/chat` now reflects model changes made after a `/think` command.
+- Handle DSH's positional command events, sync Search on `/web` and `/chat`,
+  and roll back failed command receipts without persisting the failed choice.
+- Handle a missing model during startup. Only build request diagnostics when
+  enabled and report the temperature actually passed to the provider.
+- Check upload and stored file sizes before reading attachments, use asynchronous
+  file reads and keep host storage paths out of file error messages to the model.
+- Use the same provider description for `/web` and `/chat` without hardcoded
+  fees or token estimates.
+
 ## [0.6.0] - 2026-12-14
 
 ### Changed
@@ -307,6 +332,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Initial release: a `Chat` preset with no tool rows, a short tone prompt, no
   environment snapshot and a `temperature` of 1.
 
+[0.7.0]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.3.3...v0.4.0
+[0.3.3]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.3.2...v0.3.3
+[0.3.2]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.1.2...v0.1.3

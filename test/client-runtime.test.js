@@ -51,7 +51,7 @@ function harness() {
       setAttribute(name, value) { node.attributes[name] = value },
       getBoundingClientRect() {
         return node.className === 'chat-mode-tooltip'
-          ? { width: 200, height: 32 } : node.rect
+          ? { width: 200, height: 26 } : node.rect
       },
     }
     return node
@@ -61,7 +61,9 @@ function harness() {
     createElement: element,
     getElementById(id) { return document.head.children.find((node) => node.id === id) ?? null },
   }
+  const media = { matches: false, addEventListener() {}, removeEventListener() {} }
   const window = {
+    matchMedia: () => media,
     innerWidth: 640, innerHeight: 480,
     addEventListener(name, callback) {
       if (!listeners.has(name)) listeners.set(name, new Set())
@@ -69,7 +71,7 @@ function harness() {
     },
     removeEventListener(name, callback) { listeners.get(name)?.delete(callback) },
     dispatch(name) { for (const callback of listeners.get(name) ?? []) callback() },
-    __ModuleLoader__: { load: (definition) => definition.factory(() => React) },
+    __ModuleLoader__: { load: (definition) => { plugin = definition.factory(() => React) } },
   }
   /** @type {any} */
   let current
@@ -150,11 +152,13 @@ function harness() {
   }
   /** @type {any} */
   let api
+  /** @type {any} */
+  let plugin
   // Expose closure-local helpers only in the VM copy, leaving the shipped script classic and private.
   const marker = '    return {\n      inject:'
   assert.equal(source.split(marker).length, 2)
   const instrumented = source.replace(marker,
-    '    capture({ useTurnAnimation, useBodyTooltip, ChatToggles, Toggle, ThinkIcon, GlobeIcon });\n' + marker)
+    '    capture({ useIconMotion, THINK_TRACKS, GLOBE_TRACKS, useBodyTooltip, ChatToggles, Toggle, ThinkIcon, GlobeIcon });\n' + marker)
   runInNewContext(instrumented, {
     window, document, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
     getComputedStyle: () => ({ backgroundColor: 'rgb(255, 255, 255)' }),
@@ -163,7 +167,7 @@ function harness() {
     capture: (value) => { api = value },
   })
   return {
-    api, mount, clock, document, window,
+    api, mount, clock, document, window, media, plugin,
     tips: () => document.body.children.filter((node) => node.className === 'chat-mode-tooltip'),
     listenerCount: () => [...listeners.values()].reduce((count, set) => count + set.size, 0),
   }
@@ -205,43 +209,53 @@ function fixture(rememberedWeb = () => undefined) {
   return { ...runtime, view, props, commands, selections, executed: (id) => executed(id) }
 }
 
-for (const kind of ['think', 'web']) {
-  test(kind + ' only animates real visible changes and replays rapid reversals', () => {
-    const { api, mount, clock } = harness()
-    const view = mount(api.useTurnAnimation, false, kind, true)
-    assert.equal(view.value.turn, null)
-    const initialKey = view.value.iconKey
-    view.render(false, kind, true)
-    assert.equal(view.value.iconKey, initialKey)
-    for (const [active, direction] of [[true, 'turn-on'], [false, 'turn-off'], [true, 'turn-on']]) {
-      const key = view.value.iconKey
-      view.render(active, kind, true)
-      assert.equal(view.value.turn, direction)
-      assert.notEqual(view.value.iconKey, key)
-      clock.advance(100)
+for (const name of ['THINK_TRACKS', 'GLOBE_TRACKS']) {
+  test(name + ' skips initial mount, reverses existing timelines and respects reduced motion', () => {
+    const h = harness()
+    const tracks = h.api[name]
+    const view = h.mount(h.api.useIconMotion, true, tracks)
+    /** @type {any[]} */
+    const animations = []
+    const children = tracks.map(() => ({
+      animate(frames, duration) {
+        const animation = {
+          frames, duration, currentTime: 0, reverseCount: 0, cancelled: false,
+          reverse() { this.reverseCount++ }, cancel() { this.cancelled = true },
+        }
+        animations.push(animation)
+        return animation
+      },
+    }))
+    view.value.current = { children }
+    view.render(true, tracks)
+    assert.equal(animations.length, 0)
+    view.render(false, tracks)
+    assert.equal(animations.length, 3)
+    for (const a of animations) {
+      assert.equal(a.duration, 420)
+      assert.equal(a.currentTime, 420)
+      assert.equal(a.reverseCount, 1)
+      a.currentTime = 150
     }
-    const lastKey = view.value.iconKey
-    view.render(true, kind, true)
-    assert.equal(view.value.iconKey, lastKey)
-    clock.advance(409)
-    view.render()
-    assert.equal(view.value.turn, 'turn-on', 'old expiry must not cancel the latest animation')
-    clock.advance(1)
-    view.render()
-    assert.equal(view.value.turn, null)
-    view.render(false, kind, false)
-    view.render(true, kind, false)
-    view.render(true, kind, true)
-    assert.equal(view.value.turn, null, 'returning to Chat is a fresh visual mount')
+    view.render(true, tracks)
+    view.render(true, tracks)
+    assert.equal(animations.length, 3)
+    for (const a of animations) {
+      assert.equal(a.currentTime, 150)
+      assert.equal(a.reverseCount, 2)
+    }
     view.unmount()
-    assert.equal(clock.size, 0)
-    const selected = mount(api.useTurnAnimation, true, kind, true)
-    assert.equal(selected.value.turn, null, 'initially selected buttons do not animate')
-    selected.unmount()
+    assert.ok(animations.every(a => a.cancelled))
+    h.media.matches = true
+    const reduced = h.mount(h.api.useIconMotion, false, tracks)
+    reduced.value.current = { children }
+    reduced.render(true, tracks)
+    assert.equal(animations.length, 3)
+    reduced.unmount()
   })
 }
 
-test('tooltip waits 220ms, lives under body and stays suppressed through blur and rerenders', () => {
+test('tooltip waits 220ms, lives under body and survives rerenders and dismisses on blur', () => {
   const h = harness()
   const anchor = h.document.createElement('button')
   h.document.body.appendChild(anchor)
@@ -258,14 +272,10 @@ test('tooltip waits 220ms, lives under body and stays suppressed through blur an
   assert.equal(tip.attributes.role, 'tooltip')
   assert.equal(tip.attributes['data-visible'], 'true')
   assert.equal(tip.style.left, '150px')
-  assert.equal(tip.style.top, '110px')
+  assert.equal(tip.style.top, '120px')
   view.render()
   assert.equal(h.tips()[0], tip, 'an unrelated render must not replace or hide a visible tooltip')
-  view.value.suppress()
   view.value.blur()
-  view.render()
-  view.value.enter(event)
-  h.clock.advance(1000)
   assert.equal(h.tips().length, 0)
   view.value.leave()
   view.value.enter(event)
@@ -294,7 +304,7 @@ test('tooltip cancels pending hover, ignores touch, clamps to viewport and clean
   view.value.enter(event)
   h.clock.advance(220)
   assert.equal(h.tips()[0].style.left, '8px')
-  assert.equal(h.tips()[0].style.top, '42px', 'flip below if there is no room above')
+  assert.equal(h.tips()[0].style.top, '38px', 'flip below if there is no room above')
   anchor.rect.left = 620
   h.window.dispatch('resize')
   assert.equal(h.tips()[0].style.left, '432px')
@@ -307,126 +317,55 @@ test('tooltip cancels pending hover, ignores touch, clamps to viewport and clean
   assert.equal(h.listenerCount(), 0)
 })
 
-test('the atom has one centred anchored orbit group and a separate stationary core', () => {
+test('fixed 45° ellipses compress 100ms apart and the centre pulses independently', () => {
   const h = harness()
-  const icon = h.mount(h.api.ThinkIcon)
+  const [a, b, core] = h.api.THINK_TRACKS
+  const icon = h.mount(h.api.ThinkIcon, { active: false })
+  const [first, second, dot] = icon.value.children
   assert.equal(icon.value.props.viewBox, '0 0 14 14')
-  assert.equal(icon.value.children.length, 2)
-  const [orbits, core] = icon.value.children
-  assert.equal(orbits.type, 'g')
-  assert.equal(orbits.props.className, 'cm-think-orbits')
-  assert.equal(orbits.children.length, 3)
-  const [anchor, ...ellipses] = orbits.children
-  assert.equal(anchor.type, 'rect')
-  assert.deepEqual({ ...anchor.props }, {
-    x: 0, y: 0, width: 14, height: 14, fill: 'none', stroke: 'none', pointerEvents: 'none',
-  })
-  for (const [index, ellipse] of ellipses.entries()) {
-    assert.equal(ellipse.type, 'ellipse')
-    assert.deepEqual([ellipse.props.cx, ellipse.props.cy, ellipse.props.rx, ellipse.props.ry], [7, 7, 5.9, 2.85])
-    assert.equal(ellipse.props.strokeWidth, 1.25)
-    assert.equal(ellipse.props.transform, index === 0 ? 'rotate(45 7 7)' : 'rotate(-45 7 7)')
-    assert.equal(ellipse.props.strokeDasharray, undefined)
+  assert.equal(first.props.transform, 'rotate(45 7 7)')
+  assert.equal(second.props.transform, 'rotate(-45 7 7)')
+  for (const orbit of [first, second]) {
+    assert.deepEqual([orbit.props.cx, orbit.props.cy, orbit.props.rx, orbit.props.ry], [7, 7, 7.16, 3.36])
+    assert.ok(Math.hypot(orbit.props.rx, orbit.props.ry) / Math.SQRT2 + 1.22 / 2 < 7)
   }
-  assert.equal(core.type, 'circle')
-  assert.equal(core.props.className, 'cm-think-core')
-  assert.deepEqual([core.props.cx, core.props.cy, core.props.r], [7, 7, 1.15])
-  assert.equal(core.props.transform, undefined)
-  const before = JSON.stringify(icon.value)
-  icon.render()
-  assert.equal(JSON.stringify(icon.value), before)
+  assert.equal(dot.props.r, 1.05)
+  const min = (track, key) => track.reduce((best, frame) => parseFloat(frame[key]) < parseFloat(best[key]) ? frame : best)
+  assert.equal(min(a, 'ry').ry, '1.73px')
+  assert.equal(min(b, 'ry').ry, '1.73px')
+  assert.equal(Math.round(420 * (min(b, 'ry').offset - min(a, 'ry').offset)), 100)
+  assert.equal(min(core, 'r').r, '0.53px')
+  for (const [i, node] of icon.render({ active: true }).children.entries()) {
+    const key = i === 2 ? 'r' : 'ry'
+    assert.equal(node.props[key] + 'px', h.api.THINK_TRACKS[i].at(-1)[key])
+  }
   icon.unmount()
 })
 
-test('the globe has curved projected longitudes and only one horizontal equator line', () => {
+test('three opaque meridians cross the globe without moving the poles, rim or equator', () => {
   const h = harness()
-  const first = h.mount(h.api.GlobeIcon)
-  assert.equal(first.value.props.viewBox, '0 0 14 14')
-  assert.equal(first.value.children.length, 3)
-  const [meridians, ring, equator] = first.value.children
-  assert.equal(meridians.type, 'g')
-  assert.equal(meridians.props.className, 'cm-globe-meridians')
-  assert.equal(meridians.props.transform, undefined)
-  assert.equal(meridians.children.length, 4)
-  assert.doesNotMatch(JSON.stringify(first.value), /clipPath|translate|cm-globe-axis/)
-  for (const [index, curve] of meridians.children.entries()) {
-    assert.equal(curve.type, 'path')
-    assert.equal(curve.props.className, 'cm-globe-meridian cm-globe-meridian-' + index)
-    assert.equal(curve.props.key, index)
-    assert.equal(curve.props.transform, undefined)
-    assert.equal(curve.props.vectorEffect, 'non-scaling-stroke')
-    assert.equal(curve.props.strokeWidth, 1.25)
-    assert.equal(curve.props.d, 'M 7 0.8 A 6.2 6.2 0 0 1 7 13.2')
-    const arc = /^M ([\d.]+) ([\d.]+) A ([\d.]+) ([\d.]+) 0 0 1 ([\d.]+) ([\d.]+)$/.exec(curve.props.d)
-    assert.ok(arc, 'a semicircle projects to a longitude curve without detached poles')
-    const [northX, northY, radiusX, radiusY, southX, southY] = arc.slice(1).map(Number)
-    assert.equal(radiusX, 6.2)
-    assert.equal(radiusY, 6.2)
-    // Any horizontal projection used by the animation must leave both poles fixed.
-    for (const scale of [-1, -0.75, -0.5, -0.25, -0.001, 0.001, 0.25, 0.5, 0.75, 1]) {
-      assert.deepEqual([7 + (northX - 7) * scale, northY], [7, 0.8])
-      assert.deepEqual([7 + (southX - 7) * scale, southY], [7, 13.2])
+  const icon = h.mount(h.api.GlobeIcon, { active: false })
+  const [a, b, c, ring, equator] = icon.value.children
+  assert.equal(ring.props.r, 5.96)
+  assert.deepEqual([equator.props.x1, equator.props.y1, equator.props.x2, equator.props.y2], [1.04, 7, 12.96, 7])
+  const end = icon.render({ active: true }).children
+  assert.equal(b.props.d, end[0].props.d)
+  assert.equal(c.props.d, end[1].props.d)
+  for (const [index, node] of [a, b, c].entries()) {
+    const track = h.api.GLOBE_TRACKS[index]
+    assert.equal(track[0].d, `path("${node.props.d}")`)
+    assert.equal(track.at(-1).d, `path("${end[index].props.d}")`)
+    for (const frame of track) {
+      assert.equal(frame.opacity, undefined)
+      assert.match(frame.d, /^path\("M7 1\.04 C.* 7 12\.96"\)$/)
+      if (frame.offset === 0.5 && index === 1) {
+        const coords = frame.d.match(/[\d.]+/g).map(Number)
+        assert.ok(coords.every((n, i) => i % 2 === 1 || n === 7))
+      }
     }
+    assert.ok(track.some(frame => frame.offset === 0.5))
   }
-  assert.equal(ring.type, 'circle')
-  assert.deepEqual([ring.props.cx, ring.props.cy, ring.props.r], [7, 7, 6.2])
-  assert.equal(ring.props.strokeWidth, 1.25)
-  assert.equal(ring.props.transform, undefined)
-  assert.equal(equator.type, 'line')
-  assert.equal(first.value.children.filter((node) => node.type === 'line').length, 1,
-    'the equator is the only straight line; never add a vertical centre stroke')
-  assert.deepEqual([equator.props.x1, equator.props.y1, equator.props.x2, equator.props.y2], [0.8, 7, 13.2, 7])
-  assert.equal(equator.props.strokeWidth, 1.25)
-  assert.equal(equator.props.transform, undefined)
-  assert.equal(ring.props.className, undefined)
-  assert.equal(equator.props.className, undefined)
-  const before = JSON.stringify(first.value)
-  first.render()
-  assert.equal(JSON.stringify(first.value), before, 'unrelated rerenders keep geometry stable')
-  first.unmount()
-})
-
-test('host and store rerenders preserve button keys without restarting or extending motion', async () => {
-  const h = fixture()
-  const toggles = () => h.view.value.children.map((node) => node.props)
-  const initialKeys = toggles().map((props) => props.iconKey)
-  h.props.directoryStore.set({ current: { provider: 'other', model: 'model', reasoningEffort: 'off' } })
-  h.view.render({ ...h.props })
-  assert.deepEqual(toggles().map((props) => props.iconKey), initialKeys)
-  for (const props of toggles()) assert.equal(props.turn, null)
-
-  const pending = toggles()[1].onClick()
-  h.commands[0].resolve()
-  await pending
-  h.view.render()
-  const activeKey = toggles()[1].iconKey
-  assert.notEqual(activeKey, initialKeys[1])
-  h.clock.advance(200)
-  h.view.render({ ...h.props })
-  h.executed('session')
-  h.view.render()
-  assert.equal(toggles()[0].iconKey, initialKeys[0])
-  assert.equal(toggles()[0].turn, null)
-  assert.equal(toggles()[1].iconKey, activeKey)
-  assert.equal(toggles()[1].turn, 'turn-on')
-  h.clock.advance(300)
-  h.view.render()
-  assert.equal(toggles()[1].turn, 'turn-on', 'keep the marker through the full 500ms animation')
-  h.clock.advance(9)
-  h.view.render()
-  assert.equal(toggles()[1].turn, 'turn-on')
-  h.clock.advance(1)
-  h.view.render()
-  assert.equal(toggles()[1].turn, null, 'a host rerender must not extend the 510ms cleanup window')
-  assert.equal(toggles()[1].iconKey, activeKey, 'ending the animation must not remount the icon')
-  const button = h.mount(h.api.Toggle, toggles()[1])
-  assert.equal(button.value.children[0].props.key, activeKey)
-  assert.equal(button.value.props.disabled, undefined)
-  assert.equal(button.value.props['data-turn'], undefined)
-  button.unmount()
-  h.view.unmount()
-  assert.equal(h.clock.size, 0)
-  assert.equal(h.listenerCount(), 0)
+  icon.unmount()
 })
 
 test('web clicks are optimistic, ref-locked, recover after failure and remember only success', async () => {
@@ -447,7 +386,7 @@ test('web clicks are optimistic, ref-locked, recover after failure and remember 
   assert.equal(web().active, false)
   assert.equal(h.props.webState.size, 0)
   const second = web().onClick()
-  h.commands[1].resolve()
+  h.commands[1].resolve({ ok: true, value: { result: { kind: 'success', text: '联网已开启：' } } })
   await second
   h.view.render()
   assert.equal(web().active, true)
@@ -460,9 +399,8 @@ test('remembered selection is present on the first render without an activation 
   const h = fixture(() => true)
   const button = h.view.value.children[1].props
   assert.equal(button.active, true)
-  assert.equal(button.turn, null)
   h.view.render()
-  assert.equal(h.view.value.children[1].props.turn, null)
+  assert.equal(h.view.value.children[1].props.active, true)
   h.view.unmount()
 })
 
@@ -482,6 +420,23 @@ test('thinking uses an internal ref lock and unlocks after model selection failu
   assert.equal(requests.length, 2)
   requests[1].resolve()
   await retry
+  h.view.unmount()
+})
+
+test('thinking follows a pending selection immediately and rolls back when it clears', () => {
+  const h = fixture()
+  const current = { provider: 'provider', model: 'model', reasoningEffort: 'off' }
+  const pending = { ...current, reasoningEffort: 'high' }
+  const active = () => h.view.render().children[0].props.active
+  assert.equal(active(), false)
+  h.props.directoryStore.set({ current, pending })
+  assert.equal(active(), true)
+  h.props.directoryStore.set({ current, pending: null })
+  assert.equal(active(), false)
+  h.props.directoryStore.set({ current: pending, pending: current })
+  assert.equal(active(), false)
+  h.props.directoryStore.set({ current: pending })
+  assert.equal(active(), true)
   h.view.unmount()
 })
 
@@ -508,12 +463,12 @@ test('model and command updates still synchronize, while non-Chat presets render
   h.props.presetStore.set('chat-mode')
   const restored = h.view.render()
   assert.ok(restored)
-  for (const button of restored.children) assert.equal(button.props.turn, null)
+  assert.equal(restored.children[1].props.active, true)
   assert.equal(h.document.head.children.length, 1, 'stylesheet is installed once')
   h.view.unmount()
 })
 
-test('clicking the actual Toggle suppresses its tooltip through asynchronous rejection', async () => {
+test('hover tooltip remains anchored across clicks and asynchronous rejection', async () => {
   const h = fixture()
   const toggle = h.mount(h.api.Toggle, h.view.value.children[1].props)
   const anchor = h.document.createElement('button')
@@ -523,19 +478,65 @@ test('clicking the actual Toggle suppresses its tooltip through asynchronous rej
   h.clock.advance(220)
   assert.equal(h.tips().length, 1)
   const pending = toggle.value.props.onClick()
-  assert.equal(h.tips().length, 0)
+  const tip = h.tips()[0]
   h.commands[0].reject(new Error('command failed'))
   await pending
   h.view.render()
   toggle.render(h.view.value.children[1].props)
-  toggle.value.props.onPointerEnter(event)
-  h.clock.advance(1000)
-  assert.equal(h.tips().length, 0)
+  assert.equal(h.tips()[0], tip)
   toggle.value.props.onPointerLeave()
-  toggle.value.props.onPointerEnter(event)
-  h.clock.advance(220)
-  assert.equal(h.tips().length, 1)
+  assert.equal(h.tips().length, 0)
   toggle.unmount()
   h.view.unmount()
-  assert.equal(h.tips().length, 0)
+})
+
+test('a parent rerender cannot revert a pending web click, and error receipts roll it back', async () => {
+  const h = fixture(() => false)
+  for (const failure of [{ ok: false }, { ok: true }, { ok: true, value: { result: { kind: 'error' } } }]) {
+    const pending = h.view.value.children[1].props.onClick()
+    h.view.render({ ...h.props })
+    assert.equal(h.view.value.children[1].props.active, true)
+    h.commands.at(-1).resolve(failure)
+    await pending
+    h.view.render()
+    assert.equal(h.view.value.children[1].props.active, false)
+    assert.equal(h.props.webState.size, 0)
+  }
+  h.view.unmount()
+})
+
+test('typed commands use the host’s positional receipt, ignore help and errors, and stay session-scoped', () => {
+  const h = harness()
+  const preset = store('chat-mode')
+  const services = {
+    sessions: { binding: () => ({ session: { projections: { faceOf: () => preset } } }) },
+    modelDirectories: { directoryFor: () => ({ store: store({ current: null }) }) },
+  }
+  /** @type {any} */
+  let slot
+  /** @type {any} */
+  let component
+  /** @type {any} */
+  let receipt
+  h.plugin.apply({
+    get: name => services[name],
+    slots: { inject: (_, install) => install(), register: (s, c) => { slot = s; component = c } },
+    on(name, handler) { assert.equal(name, 'command/executed'); receipt = handler; return () => {} },
+  })
+  assert.equal(slot.name, 'conversation.input.left')
+  const session = component(slot.inject('a'))
+  assert.equal(session.props.key, 'a')
+  assert.notEqual(component(slot.inject('b')).props.key, session.props.key)
+  const view = h.mount(session.type, session.props)
+  const selected = () => view.render().children[1].props.active
+  receipt('b', 'web', { kind: 'success', text: '联网已开启：本轮起' })
+  assert.equal(selected(), false)
+  receipt('a', 'web', { kind: 'success', text: '联网已开启：本轮起' })
+  assert.equal(selected(), true)
+  receipt('a', 'chat', { kind: 'success', text: '/web on|off 开关联网' })
+  receipt('a', 'web', { kind: 'error', text: '联网已关闭：' })
+  assert.equal(selected(), true)
+  receipt('a', 'chat', { kind: 'success', text: '会话状态：tone=web-tone  temp=1  web=off  thinking=high' })
+  assert.equal(selected(), false)
+  view.unmount()
 })

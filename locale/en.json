@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Chat Mode (lightweight+)",
-    "description": "Adds a tool-free everyday chat preset: a short tone prompt, no workflow instructions and no environment snapshot."
+    "description": "Chat without the workflow prompt or environment snapshot. Includes DeepThink, optional web search, images, text files and DOCX."
   }
 }
