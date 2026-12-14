@@ -137,4 +137,3 @@ pnpm test
 ## 致谢与许可
 
 插件机制、preset、`tools.restrict`、`agent/request` 钩子来自 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)；纯对话请求构造与思考模式开关的习惯参考了 [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo)。代码以 [MIT](LICENSE) 许可。
-

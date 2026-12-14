@@ -13,7 +13,7 @@ const dated = body => `今天是${localDate()}。${body}`
  * Build a fake preset context that records what the plugin registers.
  *
  * @param {Record<string, unknown>} [config]
- * @param {{ traceFile?: string, presetNames?: string[], rejectPresetAllow?: boolean, rejectPresetBatch?: boolean, presetDefinitionsThrows?: boolean, presetGetAllOnly?: boolean, presetGetAllNames?: string[], presetOwnNamesUnknown?: boolean }} [extra]
+ * @param {{ traceFile?: string, presetNames?: string[], rejectPresetAllow?: boolean, rejectPresetBatch?: boolean, presetDefinitionsThrows?: boolean, presetGetAllOnly?: boolean, presetGetAllThrows?: boolean, presetGetAllNames?: string[], presetOwnNamesUnknown?: boolean }} [extra]
  */
 function harness(config = {}, extra = {}) {
   /** @type {Array<any>} */
@@ -64,11 +64,18 @@ function harness(config = {}, extra = {}) {
           return presetNames.map((name) => ({ name }))
         },
       }),
-      getAll: () => (extra.presetGetAllNames ?? presetNames).map((name) => ({ name })),
-      restrict: (filter) => {
-        if (extra.presetDefinitionsThrows === true) throw new Error('tools service not ready')
-        if (extra.rejectPresetAllow === true && filter.allow !== undefined) throw new Error('allow not supported')
-        if (extra.presetOwnNamesUnknown === true && filter.allow !== undefined) throw new Error('tools.restrict() names unknown inherited tool')
+    getAll: () => {
+      // A 0.3 preset scope selects no root at mount time, so its enumeration
+      // throws until an agent picks one.
+      if (extra.presetGetAllThrows === true) throw new Error('no tool registry selected for this scope')
+      return (extra.presetGetAllNames ?? presetNames).map((name) => ({ name }))
+    },
+    restrict: (filter) => {
+      if (extra.presetDefinitionsThrows === true) throw new Error('tools service not ready')
+      if (extra.rejectPresetAllow === true && filter.allow !== undefined) throw new Error('allow not supported')
+      // The 0.3 engine validates the names in `allow`, not the list itself:
+      // our own registrations are not inherited, but an empty list is valid.
+      if (extra.presetOwnNamesUnknown === true && (filter.allow?.length ?? 0) > 0) throw new Error('tools.restrict() names unknown inherited tool')
         if (extra.rejectPresetBatch === true && (filter.deny?.length ?? 0) > 1) throw new Error('reserved name')
         if (filter.deny?.includes('run_code') === true) throw new Error('reserved PTC program entry')
         presetRestrictions.push(filter)
@@ -221,7 +228,7 @@ test('a preset whose allow list the runtime rejects falls back to a deny list', 
   assert.deepEqual(presetRestrictions, [{ deny: ['code', 'read'] }])
 })
 
-test('a preset with no tool enumeration stays unrestricted', () => {
+test('a preset whose enumeration lists nothing needs no restriction', () => {
   const { presetRestrictions } = harness({}, { presetGetAllOnly: true, presetOwnNamesUnknown: true, presetNames: [] })
   assert.deepEqual(presetRestrictions, [])
 })
@@ -582,6 +589,62 @@ test('a 0.3 preset scope masks by deny because its own names are not inherited',
   assert.deepEqual(h.presetRestrictions, [{ deny: ['bash', 'read'] }])
 })
 
+test('a 0.3 preset scope with no selected root masks with an empty allow list', () => {
+  // At mount time the preset has no root registry, so getAll() throws and a
+  // deny list cannot be named. The empty allow list needs no names and still
+  // hides every inherited tool.
+  const h = harness({}, {
+    presetNames: ['bash', 'read'],
+    presetGetAllOnly: true,
+    presetGetAllThrows: true,
+    presetOwnNamesUnknown: true,
+  })
+  assert.deepEqual(h.presetRestrictions, [{ allow: [] }])
+})
+
+test('web tools are registered without when on an engine that ignores the option', () => {
+  // 0.3 takes one argument and drops the second silently, so a conditional
+  // registration there would be permanent. The agent mask is the gate instead.
+  const h = harness({}, { presetGetAllOnly: true })
+  assert.deepEqual(h.registeredTools.map((entry) => entry.definition.name), ['web_search', 'web_fetch', 'read_attachment'])
+  for (const entry of h.registeredTools) assert.equal(entry.options, undefined)
+})
+
+test('agent/request never rewrites the routing fields', async () => {
+  const h = harness({ temperature: 1 })
+  const request = h.listeners.get('agent/request')
+  const agent = fakeAgent({ reasoningEffort: 'off' })
+  const next = async () => ({
+    provider: 'deepseek-account',
+    model: 'deepseek-flash',
+    reasoningEffort: 'off',
+    maxTokens: 100,
+  })
+
+  const kept = await request({ agent: agent.agent }, next)
+  assert.equal(kept.provider, 'deepseek-account')
+  assert.equal(kept.model, 'deepseek-flash')
+  assert.equal(kept.reasoningEffort, 'off')
+  assert.equal(kept.maxTokens, 100)
+  assert.equal(kept.temperature, 1)
+
+  // The locked branch replaces the temperature, never the resolved route.
+  const thinking = fakeAgent({ reasoningEffort: 'high' })
+  h.run('temp', thinking.agent, '0.3')
+  const locked = await request({ agent: thinking.agent }, async () => ({
+    provider: 'deepseek-account',
+    model: 'deepseek-reasoner',
+    reasoningEffort: 'high',
+    maxTokens: 64,
+    temperature: 1,
+  }))
+  assert.equal(locked.provider, 'deepseek-account')
+  assert.equal(locked.model, 'deepseek-reasoner')
+  assert.equal(locked.reasoningEffort, 'high')
+  assert.equal(locked.maxTokens, 64)
+  assert.equal('temperature' in locked, false, 'a thinking route never carries the pinned temperature')
+})
+
 test('a 0.3 agent scope keeps its allow list without definitions()', () => {
   const h = harness()
   const agent = fakeAgent({ getAll: ['bash', 'web_search', 'run_code'] })
@@ -598,6 +661,3 @@ test('definitions() wins over getAll() when both are available', () => {
   })
   assert.deepEqual(h.presetRestrictions, [{ deny: ['bash'] }])
 })
-
-
-

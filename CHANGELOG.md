@@ -18,13 +18,20 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **DSH `0.3.0` engine support.** Tool masking now tries `allow` first, then an
-  empty `allow`, and finally enumerates the visible tools (`tools.definitions()`
-  on `0.2.2`, `tools.getAll()` on `0.3`) and denies everything outside this mode
-  — the 0.3 engine validates an `allow` list against *inherited* names, so a
-  preset scope can no longer allow its own chat tools. `run_code` is always
-  excluded because the engine rejects it. `0.2.2-rc.1`, `0.2.2-rc.5` and `0.3.0`
-  are covered by the same chain, with unit tests for each engine shape.
+- **DSH `0.3.0` engine support.** `tools.register` receives a `when` only on
+  `0.2.2-rc.5`, the one engine that honours it: `0.3.0-rc.1` takes a single
+  argument and drops the second silently, so a conditional registration there
+  would have been permanent — the agent-level `allow` list is the gate instead.
+  Tool masking still tries `allow` first, then a `deny` list built from
+  `tools.definitions()` (`0.2.2`) or `tools.getAll()` (`0.3`), because the 0.3
+  engine validates an `allow` list against *inherited* names and a preset scope
+  can no longer allow its own chat tools. When even the enumeration is
+  unavailable — a 0.3 preset scope has no selected root at mount time — the mask
+  falls back to `restrict({ allow: [] })`, which needs no names and leaves the
+  scope's own tools visible. `run_code` is always excluded because the engine
+  rejects it. `0.2.2-rc.1`, `0.2.2-rc.5` and `0.3.0-rc.1` are covered by the same
+  chain, with unit tests for each engine shape, and a test pins that
+  `agent/request` never rewrites `provider` / `model` / `reasoningEffort`.
 - **The technical notes document the official chat preset** (`persona` with the
   brand prefix and no runtime context, `latest-reminder`, `tool-web`,
   `compaction-basic`) and the id-collision rule.

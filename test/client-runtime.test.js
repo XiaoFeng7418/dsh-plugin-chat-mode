@@ -539,4 +539,3 @@ test('clicking the actual Toggle suppresses its tooltip through asynchronous rej
   h.view.unmount()
   assert.equal(h.tips().length, 0)
 })
-

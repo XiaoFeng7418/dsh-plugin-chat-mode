@@ -137,4 +137,3 @@ Re-mount after changes: `dsh plugin --profile <name> add /absolute/path/to/dsh-p
 ## Credits and license
 
 Preset/bundle conventions, `tools.restrict` and the `agent/request` hook come from [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness); request-shape conventions were informed by [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo). Code is [MIT](LICENSE).
-

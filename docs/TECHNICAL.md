@@ -39,17 +39,17 @@
 
 ### 引擎版本差异（`rc.1` / `rc.5` / `0.3`）
 
-| 现象 | `rc.5`（桌面） | `rc.1`（DSH Go 固定版本） | `0.3`（`dsh-v0.3.0-alpha.1` 及以后） |
+| 现象 | `rc.5`（桌面） | `rc.1`（DSH Go 固定版本） | `0.3`（`dsh-v0.3.0-alpha.1` 起，最新 `dsh-v0.3.0-rc.1`） |
 | --- | --- | --- | --- |
 | 无工具时的请求体 | 仍有空 `"tools": []`（约 15 字节、不含 schema，`dsh-llm` 层产生，插件无法移除） | 同上 | 同上 |
-| 全局工具掩蔽 | `allow` 收紧到本模式自己的两个工具 | 同左 | 预设作用域本来就不可能 `allow` 自己的名字（引擎会校验「继承层名单」），因此这条路径失败后改走 **deny 枚举**，逐名 `deny` 非本模式的工具 |
-| 工具枚举 | `tools.definitions()` | 无（只能 `allow`） | `tools.definitions()` 被移除，改用 `tools.getAll()` |
-| `register` 的 `when` 选项 | 支持 | 不支持（恒定注册，靠 `allow` 隐藏） | 不支持（同 rc.1） |
+| 全局工具掩蔽 | `allow` 收紧到本模式自己的两个工具 | 同左 | 预设作用域本来就不可能 `allow` 自己的名字（引擎只拿继承层名单校验），这条路径失败后改走 **deny 枚举**，逐名 `deny` 非本模式的工具；挂载时该作用域还没有选中 root，`getAll()` 会抛错，于是退到 **`allow: []`**——限制只过滤继承层，本层注册的联网/附件工具照常可见 |
+| 工具枚举 | `tools.definitions()` | 无（只能 `allow`） | `definitions()` 已移除，改用 `tools.getAll(scope)`；scope 是引擎内部的不透明键，插件只能取全局视图 |
+| `register` 的 `when` 选项 | 支持 | 不支持（恒定注册，靠 `allow` 隐藏） | 不支持：`register` 只收一个参数，第二条会被静默忽略；插件只在提供 `definitions()` 的 `rc.5` 上传 `when`，其余版本靠 agent 级 `allow` 掩蔽 |
 | `agent-teams` 的 9 个工具 | 全局注册，可被 `tools.restrict` 移除 | 注册在**每个 agent 自己的 scope**，`tools.restrict` 按设计只作用于全局，无法移除 | 同 rc.1 |
 | `agent/inbox/claimed` | 正常派发 | **不派发**；v0.2.0 的会话覆盖与默认非思考改走 `pre-step` / `request`，因此不依赖它 | 仍派发 |
 | 短会话输入 | 约 1.9K tokens | 约 3.9K tokens（残留 scoped 工具与其他插件注入的上下文） | 约 1.9K tokens |
 
-插件三档共用一条掩蔽链：先 `restrict({ allow })`；失败且允许空列表时用 `restrict({ allow: [] })`；再失败就枚举当前可见工具（`definitions()` → `getAll()`）并 `deny` 掉不属于本模式的名字，`run_code` 永远不进名单（引擎拒绝）。`agent/request` 只读不改 `provider` / `model` / `reasoningEffort`。
+插件三档共用一条掩蔽链：先 `restrict({ allow })`（agent 作用域和 DSH Go 上直接生效）；被拒后，preset 作用域枚举当前可见工具（`definitions()` → `getAll()`）并 `deny` 掉不属于本模式的名字；连枚举都拿不到时（0.3 的 preset 作用域在挂载时还没有选中 root），退到 `restrict({ allow: [] })`——限制只过滤继承层，本层注册的联网/附件工具照常可见。`run_code` 永远不进名单（引擎拒绝）。`agent/request` 只改 `temperature`，从不改写 `provider` / `model` / `reasoningEffort`（改这些引擎会直接抛错）。以上 0.3 的结论按 `dsh-v0.3.0-rc.1` 的引擎源码核对。
 
 ### 与官方 `chat` 预设共存
 
@@ -159,4 +159,3 @@ pnpm test            # node:test
 ```
 
 改完重新挂载即可生效：`dsh plugin --profile <name> add /绝对路径/dsh-plugin-chat-mode`。桌面端同一路径重装会提示重启；换一个新目录安装可以让运行中的应用重新加载。
-

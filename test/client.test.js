@@ -241,4 +241,3 @@ test('tooltip styling escapes the composer and keeps the product copy', () => {
   assert.match(client, /先思考后回答，解决推理问题/)
   assert.match(client, /按需搜索网页/)
 })
-

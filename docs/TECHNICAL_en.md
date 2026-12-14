@@ -41,17 +41,17 @@ and is rebuilt once per date change. Set `includeDate: false` to drop it;
 
 ### Engine differences (`rc.1` / `rc.5` / `0.3`)
 
-| Behaviour | `rc.5` (desktop) | `rc.1` (pinned by DSH Go) | `0.3` (`dsh-v0.3.0-alpha.1` and later) |
+| Behaviour | `rc.5` (desktop) | `rc.1` (pinned by DSH Go) | `0.3` (`dsh-v0.3.0-alpha.1` onwards, latest `dsh-v0.3.0-rc.1`) |
 | --- | --- | --- | --- |
 | Body with no tools | still emits an empty `"tools": []` (about 15 bytes, no schemas — produced by the engine's `dsh-llm` layer, not removable by a plugin) | same | same |
-| Global tool mask | `allow` narrowed to this mode's own two tools | as left | a preset scope can never `allow` its own names (the engine validates against the *inherited* list), so that path fails and the mask falls back to **deny enumeration**, denying every non-chat tool by name |
-| Tool enumeration | `tools.definitions()` | none (allow only) | `definitions()` was removed in favour of `tools.getAll()` |
-| `when` on `register` | supported | unsupported (registered unconditionally, hidden by `allow`) | unsupported (same as rc.1) |
+| Global tool mask | `allow` narrowed to this mode's own two tools | as left | a preset scope can never `allow` its own names (the engine validates against the *inherited* list), so that path fails and the mask falls back to **deny enumeration**, denying every non-chat tool by name; at mount time the scope has no selected root, so `getAll()` throws and the mask falls back to **`allow: []`**, which needs no names and leaves the scope's own web/attachment tools visible |
+| Tool enumeration | `tools.definitions()` | none (allow only) | `definitions()` was removed in favour of `tools.getAll(scope)`; the scope is an opaque engine key, so a plugin can only ask for the global view |
+| `when` on `register` | supported | unsupported (registered unconditionally, hidden by `allow`) | unsupported: `register` takes one argument and drops the second silently; the plugin passes `when` only where `definitions()` exists (`rc.5`) and relies on the agent-level `allow` elsewhere |
 | `agent-teams`' nine tools | registered globally, so `tools.restrict` removes them | registered on **each agent's own scope**; `tools.restrict` only affects global registrations by design, so they stay | same as rc.1 |
 | `agent/inbox/claimed` | dispatched normally | **not dispatched**; v0.2.0 routes session overrides and the default non-thinking turn through `pre-step` / `request`, so it does not depend on it | still dispatched |
 | Short-turn input | ~1.9K tokens | ~3.9K tokens (leftover scoped tools plus context injected by other plugins) | ~1.9K tokens |
 
-One masking chain covers all three: `restrict({ allow })` first; if that fails and an empty list is acceptable, `restrict({ allow: [] })`; if that also fails, enumerate what the scope can see (`definitions()` then `getAll()`) and `deny` every name that is not ours. `run_code` never enters either list because the engine rejects it. `agent/request` reads, and never rewrites, `provider` / `model` / `reasoningEffort`.
+One masking chain covers all three: `restrict({ allow })` first (it works on an agent scope and on DSH Go); when a preset scope rejects it, enumerate what the scope can see (`definitions()` then `getAll()`) and `deny` every name that is not ours; when even that fails (a 0.3 preset scope has no selected root at mount time), fall back to `restrict({ allow: [] })` — a restriction only filters inherited layers, so the scope's own web and attachment tools stay visible. `run_code` never enters either list because the engine rejects it. `agent/request` only sets `temperature` and never rewrites `provider` / `model` / `reasoningEffort` (the engine throws on those). The 0.3 claims here were checked against the `dsh-v0.3.0-rc.1` engine source.
 
 ### Coexisting with the official `chat` preset
 
@@ -161,4 +161,3 @@ pnpm test            # node:test
 ```
 
 Re-mount after changes: `dsh plugin --profile <name> add /absolute/path/to/dsh-plugin-chat-mode`. Re-installing the same path in the desktop app asks for a restart; installing from a fresh directory reloads the running app.
-

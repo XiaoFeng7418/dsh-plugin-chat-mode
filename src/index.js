@@ -140,17 +140,29 @@ export function apply(ctx, config = {}) {
   }), 'chat-mode.prompt')
   ctx.effect(() => ctx.systemPrompt.suppressRuntimeContext(), 'chat-mode.runtime-context')
 
+  // 0.2.2-rc.5 takes `register(definition, { when })`. 0.2.2-rc.1 and 0.3.0
+  // register unconditionally, and 0.3 silently drops the second argument, so a
+  // `when` passed there would never hide anything. The per-agent allow list is
+  // the real gate on those engines; `when` only keeps the declaration out of
+  // the request earlier on the engines that honour it.
+  const supportsWhen = typeof ctx.tools?.definitions === 'function'
+  const registerTool = (definition, when) => {
+    if (supportsWhen) ctx.tools.register(definition, { when })
+    else ctx.tools.register(definition)
+  }
+
   // The two web tools are registered first: the scope-wide mask below keeps
-  // only these names, so the allow list must already see them. `when` hides
-  // them from declarations *and* dispatch unless the session turned web access
-  // on, which keeps the default request free of any `tools` field.
+  // only these names, so the allow list must already see them. On rc.5 `when`
+  // hides them from declarations *and* dispatch unless the session turned web
+  // access on, which keeps the default request free of any `tools` field; on
+  // rc.1/0.3 the agent mask below is what keeps them out.
   try {
     for (const definition of webToolDefinitions(webRuntime(ctx, options), {})) {
-      ctx.tools.register(definition, { when: ({ agent }) => {
+      registerTool(definition, ({ agent }) => {
         const enabled = stateFor(agent).web
         trace?.({ via: 'tools:when', instance: INSTANCE_ID, sessionId: agent?.session?.id ?? null, tool: definition.name, enabled })
         return enabled
-      } })
+      })
     }
   } catch (error) {
     warn(`could not register web tools: ${error instanceof Error ? error.message : String(error)}`)
@@ -169,14 +181,7 @@ export function apply(ctx, config = {}) {
   })
   try {
     const definition = attachmentToolDefinition({ load: loadAttachment, allowedOf: turnAttachments })
-    // 0.2.2+ owns `tools.definitions()` and honours `when`; 0.2.1 (DSH Go) has
-    // neither, so there the per-step allow list is the only switch.
-    const gate = typeof ctx.tools?.definitions === 'function'
-    if (gate) {
-      ctx.tools.register(definition, { when: ({ agent }) => turnAttachments(agent).size > 0 })
-    } else {
-      ctx.tools.register(definition)
-    }
+    registerTool(definition, ({ agent }) => turnAttachments(agent).size > 0)
   } catch (error) {
     warn(`could not register the attachment tool: ${error instanceof Error ? error.message : String(error)}`)
   }
@@ -372,7 +377,7 @@ function maskGlobalTools(ctx, warn, trace) {
       trace?.({ via: 'maskGlobalTools:no-service' })
       return
     }
-    applyScopeRestriction(tools, 'maskGlobalTools', warn, trace, [...CHAT_TOOL_NAMES, ATTACHMENT_TOOL_NAME], false)
+    applyScopeRestriction(tools, 'maskGlobalTools', warn, trace, [...CHAT_TOOL_NAMES, ATTACHMENT_TOOL_NAME], { emptyAllow: false })
   } catch (error) {
     trace?.({ via: 'maskGlobalTools:error', message: error instanceof Error ? error.message : String(error) })
     warn(`could not mask global tools: ${error instanceof Error ? error.message : String(error)}`)
@@ -384,28 +389,31 @@ function maskGlobalTools(ctx, warn, trace) {
  *
  * Engines differ in what a scope restriction can express:
  *
- * - 0.2.2-rc.x validates an `allow` list against the *inherited* names of the
- *   scope; a preset scope that owns its chat tools therefore rejects them.
+ * - 0.2.2-rc.5 and 0.3 validate an `allow` list against the *inherited* names
+ *   of the scope, so a scope that registers its own chat tools rejects them.
+ *   A restriction only filters what the scope inherits, never its own
+ *   registrations, which is why an empty `allow` list still keeps those tools.
  * - 0.2.1 and the DSH Go builds have no `tools.definitions`, so a deny list
  *   cannot be derived there.
- * - 0.3 removed `definitions()` in favour of `getAll()`, dropped `when` on
+ * - 0.3 replaced `definitions()` with `getAll()`, dropped `when` on
  *   `register`, and still refuses `run_code` in either list.
  *
- * The order below keeps every engine covered: try `allow` with our own names
- * first (right for an agent scope, and for older presets), then the empty
- * allow list when the caller derives it from the live scope, and finally deny
- * everything the scope can enumerate that is not ours. A deny list needs no
- * name validation, so it is the safe fallback for a 0.3 preset scope.
+ * The order below keeps every engine covered: `allow` with our own names first
+ * (right for an agent scope, and for the DSH Go builds), then the empty allow
+ * list when the caller asks for it, then a deny list of everything the scope
+ * can enumerate that is not ours. An engine that lists nothing still gets the
+ * empty allow list as a last resort: a 0.3 preset scope has no selected root at
+ * mount time, so `getAll()` throws there, but an empty allow list needs no
+ * names and still hides every inherited tool.
  *
  * @param {any} tools Tool service from a preset or agent scope.
  * @param {string} via Trace tag of the calling helper.
  * @param {(message: string) => void} warn
  * @param {((line: Record<string, unknown>) => void) | undefined} trace
  * @param {readonly string[]} allow Tool names this scope may keep.
- * @param {boolean} allowEmptyFallback Whether an empty allow list may replace a failed allow-own.
- * @param {boolean} denyFallback Whether a deny list may replace a failed allow-own.
+ * @param {{ emptyAllow?: boolean, denyFallback?: boolean }} [fallbacks] Which later strategies may replace a failed allow-own.
  */
-function applyScopeRestriction(tools, via, warn, trace, allow, allowEmptyFallback, denyFallback = true) {
+function applyScopeRestriction(tools, via, warn, trace, allow, { emptyAllow = false, denyFallback = true } = {}) {
   try {
     const dispose = tools.restrict({ allow: [...allow] })
     trace?.({ via, mode: 'allow-own', allow: [...allow] })
@@ -413,20 +421,17 @@ function applyScopeRestriction(tools, via, warn, trace, allow, allowEmptyFallbac
   } catch (error) {
     trace?.({ via: `${via}:allow-own-failed`, message: error instanceof Error ? error.message : String(error) })
   }
-  if (allowEmptyFallback && allow.length > 0) {
-    try {
-      const dispose = tools.restrict({ allow: [] })
-      trace?.({ via, mode: 'allow-none' })
-      return dispose
-    } catch (error) {
-      trace?.({ via: `${via}:allow-none-failed`, message: error instanceof Error ? error.message : String(error) })
-    }
+  if (emptyAllow && allow.length > 0) {
+    const dispose = restrictToNothing(tools, via, trace)
+    if (dispose !== null) return dispose
   }
   if (!denyFallback) return
   const known = toolNames(tools)
   if (known === null) {
     trace?.({ via: `${via}:no-enumeration` })
-    warn('could not list tools to mask; this engine needs an allow-list restriction')
+    const dispose = restrictToNothing(tools, via, trace)
+    if (dispose !== null) return dispose
+    warn('could not mask inherited tools: this engine lists no tools and rejected an empty allow list')
     return
   }
   const keep = new Set([...CHAT_TOOL_NAMES, ATTACHMENT_TOOL_NAME])
@@ -451,6 +456,26 @@ function applyScopeRestriction(tools, via, warn, trace, allow, allowEmptyFallbac
 }
 
 /**
+ * Hide every inherited tool with an empty allow list. The scope's own
+ * registrations stay visible, so the chat tools keep working.
+ *
+ * @param {any} tools Tool service.
+ * @param {string} via Trace tag.
+ * @param {((line: Record<string, unknown>) => void) | undefined} trace
+ * @returns {(() => void) | null} The restriction disposer, or null when the engine rejects it.
+ */
+function restrictToNothing(tools, via, trace) {
+  try {
+    const dispose = tools.restrict({ allow: [] })
+    trace?.({ via, mode: 'allow-none' })
+    return typeof dispose === 'function' ? dispose : () => {}
+  } catch (error) {
+    trace?.({ via: `${via}:allow-none-failed`, message: error instanceof Error ? error.message : String(error) })
+    return null
+  }
+}
+
+/**
  * Name every tool a scope can see, across engine generations.
  *
  * @param {any} tools Tool service.
@@ -466,6 +491,10 @@ function toolNames(tools) {
   }
   try {
     if (typeof tools.getAll === 'function') {
+      // 0.3 asks for a scope key, an opaque object minted by the engine, so a
+      // plugin can only request the unscoped view. A preset scope with no
+      // selected root throws here and the caller falls back to an empty allow
+      // list instead.
       return tools.getAll().map((/** @type {any} */ definition) => definition.name)
     }
   } catch {
@@ -498,7 +527,7 @@ function stripTools(agent, warn, trace, stateOf) {
     // An upload in the current user message is the only reason to expose a
     // file-reading tool; the next text-only message builds an empty list again.
     if (turnAttachments(agent).size > 0) allow.push(ATTACHMENT_TOOL_NAME)
-    return applyScopeRestriction(tools, 'stripTools', warn, trace, allow, true)
+    return applyScopeRestriction(tools, 'stripTools', warn, trace, allow, { emptyAllow: true })
   } catch (error) {
     trace?.({ via: 'stripTools:error', message: error instanceof Error ? error.message : String(error) })
     warn(`could not restrict tools: ${error instanceof Error ? error.message : String(error)}`)
