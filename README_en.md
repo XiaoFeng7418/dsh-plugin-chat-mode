@@ -16,10 +16,10 @@
 
 ## Install or update
 
-In the desktop app, open **Plugins → Add plugin** and paste the address for [v0.7.0](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.0).
+In the desktop app, open **Plugins → Add plugin** and paste the address for [v0.7.1](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.1).
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.0
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.1
 ```
 
 Quit DSH completely, including the system tray, and reopen it. Start a conversation and select **Chat Mode (lightweight+)**. Look for two buttons on the left of the composer. A browser refresh alone may keep the old client bundle.
@@ -33,10 +33,10 @@ Choose one command. Replace `desktop` with your profile name if needed.
 
 ```sh
 # Pin the release
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.0
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.1
 
 # Install the release archive
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.0/dsh-plugin-chat-mode-0.7.0.tgz
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.1/dsh-plugin-chat-mode-0.7.1.tgz
 
 # Install from the default branch
 dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode
@@ -52,14 +52,16 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-plugin-chat-mode
 
 Switch to the **web interface** from the DSH Go sidebar. Under **Plugins → +**, add the GitHub address above and enable the plugin. Choose **Chat Mode (lightweight+)** in a new conversation. The native interface does not list DSH presets.
 
-The plugin supports the tool interfaces in `0.2.2-rc.1` (DSH Go), `0.2.2-rc.5` and `0.3.0-rc.1`. On some engines, `agent-teams` registers tools directly on individual agents. If you do not use teams, disabling that plugin can further reduce input size. See the [engine notes](docs/TECHNICAL_en.md).
+On a clean, real DSH `0.3.0-rc.2` host with `agent-team` enabled, a plain chat request carried 0 tools, Search added 2, and a large text attachment brought the total to 3. With Search off, the next text-only turn returned to 0. The check used a synthetic model and made no external calls.
+
+On `0.3.0-rc.1`, team tools registered directly on the agent can remain visible. The plugin also supports `0.2.2-rc.1` (DSH Go) and `0.2.2-rc.5`. See the [engine notes](docs/TECHNICAL_en.md).
 
 </details>
 
 ## In the composer
 
-- **DeepThink** switches between `off` and `high`. The button also reflects `low`, `high` or `max` selected through the model picker or `/think`.
-- **Search** enables `web_search` and `web_fetch` for the current conversation. Clicking the button makes no model call. Subsequent replies can use the web as needed.
+- **DeepThink** prefers `high` when available and otherwise uses a supported thinking level. The button is unavailable if the model cannot switch between thinking and `off`.
+- **Search** enables `web_search` and `web_fetch` for this session. The preset uses its own `deepseek-official` search and `http` fetch by default. Set `webSearchProvider` to `inherit` to use the host settings. Clicking the button makes no search request.
 - **Images and files** can go straight into the conversation. The host and model handle images. Text and DOCX files include the first 8,192 characters inline, with the rest available on demand. Files over 32 MiB are skipped. For PDFs and legacy `.doc` files, send a screenshot or convert the file first.
 
 Both buttons appear only in this preset. The icons follow the motion of the DeepSeek web composer and can reverse mid-animation. With reduced motion enabled, they switch directly to their final state.
@@ -73,12 +75,12 @@ Type these commands into the composer. DSH handles them locally without calling 
 | `/chat` or `/chat status` | Show tone, temperature, web access, thinking level, prompt length and search provider. Also refreshes the local Search button |
 | `/chat help` | List commands |
 | `/think on`, `/think off` | Toggle thinking. `on` selects `high` |
-| `/think low`, `/think high`, `/think max`, `/think auto` | Choose an effort level or restore the adapter default |
+| `/think low`, `/think high`, `/think max`, `/think auto` | Choose a supported level. `auto` restores the adapter default, even on the first turn |
 | `/web on`, `/web off` | Toggle Search |
 | `/tone web`, `/tone empty`, `/tone concise`, `/tone creative` | Choose conversational, no system prompt, direct answers or brainstorming |
 | `/tone custom <text>` | Supply a custom prompt |
-| `/temp auto`, `/temp off`, `/temp 0.9` | Follow the tone, omit temperature or set a value from `0` to `1.5`. Thinking requests omit temperature |
-| `/chat savings` | Compare recorded input usage with the configured Standard baseline |
+| `/temp auto`, `/temp off`, `/temp 0.9` | Follow the tone, omit temperature or set a value from `0` to `1.5`. Temperature is sent only when thinking is known to be off |
+| `/chat savings` | Estimate input savings against the Standard baseline using final usage for each assistant step in this session |
 | `/chat save` | Save tone, custom prompt, web access and any explicit temperature setting. Thinking level stays with the session |
 
 If you changed web access on another device or the button looks stale after restarting DSH, run `/chat` in the current client to sync it.
@@ -96,7 +98,7 @@ On one desktop with many plugins installed, the same opening message used **35,9
 
 </details>
 
-Plugins, history, attachments and search all affect the result. Some hosts serialize an empty `tools` array. Other plugins can still add tools or context. `/chat savings` uses a default baseline of 35,967 input tokens per call. Set `savingsBaseline` to your own measurement for a more useful estimate. Actual billing can differ.
+This earlier measurement depends on plugins, history, attachments and search. `/chat savings` includes cache reads and writes in input, skips interim stream counts and excludes title generation. The baseline is 35,967 input tokens per call. Set `savingsBaseline` to your own measurement. The estimate does not account for billing rates.
 
 ## Configuration and development
 

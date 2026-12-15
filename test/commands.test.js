@@ -145,7 +145,7 @@ test('parseThink maps on/off aliases and accepts low/high/max/auto', () => {
   assert.match(parseThink('turbo').error ?? '', /未知思考档位/u)
 })
 
-test('/think switches the recorded level and selects the adapter effort', () => {
+test('/think switches the recorded level and selects the adapter effort', async () => {
   /** @type {Map<string, any>} */
   const registered = new Map()
   const ctx = {
@@ -171,18 +171,51 @@ test('/think switches the recorded level and selects the adapter effort', () => 
   const think = registered.get('think')
   assert.ok(think !== undefined)
 
-  const on = think.handler({ agent, rawInput: 'on' }).text
+  const on = (await think.handler({ agent, rawInput: 'on' })).text
   assert.equal(state.thinking, 'high')
   assert.deepEqual(selections.at(-1), { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' })
   assert.match(on, /high/u)
   assert.match(on, /不发送 temperature/u)
 
-  think.handler({ agent, rawInput: 'off' })
+  await think.handler({ agent, rawInput: 'off' })
   assert.equal(state.thinking, 'off')
   assert.deepEqual(selections.at(-1), { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'off' })
 
-  const auto = think.handler({ agent, rawInput: 'auto' }).text
+  const auto = (await think.handler({ agent, rawInput: 'auto' })).text
   assert.equal(state.thinking, 'auto')
   assert.deepEqual(selections.at(-1), { provider: 'deepseek-account', model: 'deepseek-flash' })
   assert.match(auto, /适配器默认/u)
+})
+
+test('/think validates like the rc.2 model seat without pinning defaults or overwriting a newer choice', async () => {
+  const commands = new Map()
+  const ctx = {
+    commands: { register: def => commands.set(def.name, def) },
+    llm: {
+      async resolveCallConfig(selection) {
+        if (selection.reasoningEffort === 'low') {
+          throw Object.assign(new Error('unsupported'), { code: 'UNSUPPORTED_REASONING_EFFORT' })
+        }
+        return { reasoningEffort: 'high', ...selection }
+      },
+    },
+  }
+  const route = { provider: 'deepseek-account', model: 'flash' }
+  let selected = { ...route, reasoningEffort: 'off' }
+  const agent = { model: { current: () => selected, select: value => { selected = value } } }
+  /** @type {import('../src/session.js').ChatSessionState} */
+  const state = { tone: 'web-tone', customPrompt: '', temperature: 'auto', thinking: 'off', web: false }
+  registerChatCommands(ctx, { options: DEFAULTS, warn, savePath: 'unused', stateOf: () => state })
+  const run = rawInput => commands.get('think').handler({ agent, rawInput })
+  const rejected = await run('low')
+  assert.equal(rejected.kind, 'error')
+  assert.match(rejected.text, /不支持.*low/u)
+  assert.equal(selected.reasoningEffort, 'off')
+  assert.equal(state.thinking, 'off')
+  const pending = run('high')
+  selected = { ...selected, model: 'other' }
+  assert.equal((await pending).kind, 'error')
+  assert.deepEqual(selected, { ...route, model: 'other', reasoningEffort: 'off' })
+  assert.equal((await run('auto')).kind, 'success')
+  assert.deepEqual(selected, { ...route, model: 'other' })
 })

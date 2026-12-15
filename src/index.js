@@ -20,7 +20,7 @@
 import { appendFileSync } from 'node:fs'
 import { configFilePath, isDeepSeekProvider, loadOptions, shouldSendTemperature, thinkingSupportOf } from './options.js'
 import { promptForTone } from './prompts.js'
-import { addUsage, INSTANCE_ID, resolveTemperature, stateOf } from './session.js'
+import { addUsage, forgetSession, INSTANCE_ID, resolveTemperature, stateOf } from './session.js'
 import { registerChatCommands } from './commands.js'
 import { CHAT_TOOL_NAMES, webToolDefinitions } from './webtools.js'
 import {
@@ -50,7 +50,7 @@ const RUN_CODE_NAME = 'run_code'
 export const CHAT_PRESET_ID = 'chat-mode'
 
 /** Wait for every service this plugin touches before registering anything. */
-export const inject = ['systemPrompt', 'tools', 'commands', 'web']
+export const inject = ['systemPrompt', 'tools', 'commands', 'web', 'llm']
 
 /** Unique section name; duplicates inside one scope are rejected by the host. */
 const SECTION_NAME = 'chat-mode:prompt'
@@ -78,22 +78,39 @@ export function apply(ctx, config = {}) {
 
   // Blank-session preset changes reuse the Agent scope. Own each mask so it
   // can be replaced (restrictions intersect) and removed when leaving Chat.
-  /** @type {Map<any, () => void>} */
+  /** @type {Map<any, { dispose: () => void, web?: boolean, files?: boolean }>} */
   const agentMasks = new Map()
   const releaseMask = (/** @type {any} */ agent) => {
-    agentMasks.get(agent)?.()
+    agentMasks.get(agent)?.dispose()
     agentMasks.delete(agent)
   }
   const replaceMask = (/** @type {any} */ agent) => {
+    const web = stateFor(agent).web
+    const files = turnAttachments(agent).size > 0
+    const previous = agentMasks.get(agent)
+    // Exact allow lists also filter later registrations. Retry fallbacks,
+    // which may have enumerated a partial tool set during startup.
+    if (previous?.web === web && previous.files === files) return
     releaseMask(agent)
-    const dispose = stripTools(agent, warn, trace, stateFor)
-    if (typeof dispose === 'function') agentMasks.set(agent, dispose)
+    const allow = web ? [...CHAT_TOOL_NAMES] : []
+    if (files) allow.push(ATTACHMENT_TOOL_NAME)
+    try {
+      const tools = agent?.ctx?.tools
+      if (!tools) return
+      const { dispose, exact } = applyScopeRestriction(tools, 'stripTools', warn, trace, allow, true)
+      if (typeof dispose === 'function') agentMasks.set(agent, exact ? { dispose, web, files } : { dispose })
+    } catch (error) {
+      warn(`could not restrict tools: ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
+  const chatSessions = new Set()
   ctx.effect(() => () => {
     for (const agent of agentMasks.keys()) releaseMask(agent)
+    chatSessions.clear()
   }, 'chat-mode.agent-masks')
   ctx.on('agent-preset/selected', (sessionId, preset) => {
     if (preset === CHAT_PRESET_ID) return
+    chatSessions.delete(sessionId)
     for (const agent of agentMasks.keys()) {
       if (agent?.session?.id === sessionId) {
         forgetTurnAttachments(agent)
@@ -102,8 +119,13 @@ export function apply(ctx, config = {}) {
     }
   })
   ctx.on('agent/disposed', ({ agent }) => {
+    chatSessions.delete(agent?.session?.id)
     forgetTurnAttachments(agent)
     releaseMask(agent)
+  })
+  ctx.on('session/disposed', (session) => {
+    chatSessions.delete(session.id)
+    forgetSession(session.id)
   })
 
   trace?.({
@@ -233,32 +255,34 @@ export function apply(ctx, config = {}) {
 
   // `agent/inbox/claimed` runs inside `inbox.claim()` before the step captures
   // its model selection, so the thinking default reaches the very first request
-  // on runtimes that dispatch it (0.2.2-rc.3). On 0.2.2-rc.1 the event is not
-  // dispatched; the pre-step fallback below then covers later turns instead.
+  // on runtimes that dispatch it. An explicit /think auto is a choice too.
   ctx.on('agent/inbox/claimed', (payload) => {
     claimSeen.add(payload?.agent)
     rememberClaimedMessage(payload?.agent, payload?.message)
     replaceMask(payload?.agent)
-    if (options.defaultThinking === 'off') defaultToNonThinking(payload?.agent, payload?.turn, warn, trace)
+    if (options.defaultThinking === 'off' && !stateFor(payload.agent).thinkingSelected) {
+      defaultToNonThinking(payload.agent, payload.turn, warn, trace)
+    }
   })
 
   ctx.on('agent/request', async (payload, next) => {
     const resolved = await next()
     const agent = payload?.agent
+    if (agent?.session?.id) chatSessions.add(agent.session.id)
     const state = agent === undefined ? undefined : stateFor(agent)
     const temperature = state === undefined ? null : resolveTemperature(state, options)
     const current = agent?.model?.current?.()
-    const effort = current?.reasoningEffort
-    const supportsThinking = thinkingSupportOf(current)
-    // `/temp` is a live, per-session choice. It must win over the value the
-    // harness persisted in the request header after the first request
-    // (`spent`), so it takes a different branch than the row/file default.
+    // DSH freezes the route before pre-step. The live selection may already
+    // describe the next turn. Missing effort means the adapter default.
+    const effort = resolved.reasoningEffort
+    const supportsThinking = resolved.provider === current?.provider && resolved.model === current?.model
+      ? thinkingSupportOf(current) : undefined
     const locked = state !== undefined && state.temperature !== 'auto'
-    // Policy check independent of any already-present temperature: `locked`
-    // needs to override the persisted header value, the default path must not.
-    const sendable = temperature !== null
-      && shouldSendTemperature(effort, temperature, undefined, supportsThinking)
-    const replace = sendable && (locked || resolved.temperature === undefined)
+    const sendable = shouldSendTemperature(effort, temperature, undefined, supportsThinking)
+    // The host seeds later requests with the previous header. Replace our
+    // own stale value on /temp auto and tone changes, leaving other values alone.
+    const replace = sendable && (locked || resolved.temperature === undefined || resolved.temperature === state?.lastTemperature)
+    if (state) state.lastTemperature = replace ? temperature ?? undefined : undefined
     trace?.({
       via: 'agent/request',
       provider: resolved.provider,
@@ -279,21 +303,12 @@ export function apply(ctx, config = {}) {
     return resolved
   })
 
-  // Provider-reported usage per session powers `/chat savings`. The waterfall
-  // wants a synchronous handler that returns the stream, so the wrapper is an
-  // async generator, not an `async` function.
-  ctx.on('llm/stream', (payload, next) => {
-    const stream = next()
-    const sessionId = payload?.sessionId
-    return (async function* () {
-      for await (const chunk of stream) {
-        if (chunk?.type === 'usage' && chunk.usage !== undefined) {
-          addUsage(sessionId, chunk.usage)
-          trace?.({ via: 'llm/usage', input: chunk.usage.inputTokens ?? 0, output: chunk.usage.outputTokens ?? 0 })
-        }
-        yield chunk
-      }
-    })()
+  // DSH commits the final usage once per assistant step. The raw stream also
+  // carries interim counts and background calls such as title generation.
+  ctx.on('session/event', (session, event) => {
+    if (event.type !== 'assistant/message' || !event.data.usage || !chatSessions.has(session.id)) return
+    const usage = addUsage(session.id, event.data.usage)
+    trace?.({ via: 'llm/usage', ...usage })
   })
 }
 
@@ -364,7 +379,7 @@ function maskGlobalTools(ctx, warn, trace) {
       trace?.({ via: 'maskGlobalTools:no-service' })
       return
     }
-    applyScopeRestriction(tools, 'maskGlobalTools', warn, trace, [...CHAT_TOOL_NAMES, ATTACHMENT_TOOL_NAME], { emptyAllow: false })
+    applyScopeRestriction(tools, 'maskGlobalTools', warn, trace, [...CHAT_TOOL_NAMES, ATTACHMENT_TOOL_NAME])
   } catch (error) {
     trace?.({ via: 'maskGlobalTools:error', message: error instanceof Error ? error.message : String(error) })
     warn(`could not mask global tools: ${error instanceof Error ? error.message : String(error)}`)
@@ -398,21 +413,25 @@ function maskGlobalTools(ctx, warn, trace) {
  * @param {(message: string) => void} warn
  * @param {((line: Record<string, unknown>) => void) | undefined} trace
  * @param {readonly string[]} allow Tool names this scope may keep.
- * @param {{ emptyAllow?: boolean, denyFallback?: boolean }} [fallbacks] Which later strategies may replace a failed allow-own.
+ * @param {boolean} [emptyAllow] Prefer an empty allow fallback on the agent scope.
  */
-function applyScopeRestriction(tools, via, warn, trace, allow, { emptyAllow = false, denyFallback = true } = {}) {
+function applyScopeRestriction(tools, via, warn, trace, allow, emptyAllow = false) {
   try {
     const dispose = tools.restrict({ allow: [...allow] })
     trace?.({ via, mode: 'allow-own', allow: [...allow] })
-    return dispose
+    return { dispose, exact: true }
   } catch (error) {
     trace?.({ via: `${via}:allow-own-failed`, message: error instanceof Error ? error.message : String(error) })
   }
+  return { dispose: fallbackRestriction(tools, via, warn, trace, allow, emptyAllow), exact: false }
+}
+
+/** @param {readonly string[]} allow */
+function fallbackRestriction(tools, via, warn, trace, allow, emptyAllow) {
   if (emptyAllow && allow.length > 0) {
     const dispose = restrictToNothing(tools, via, trace)
     if (dispose !== null) return dispose
   }
-  if (!denyFallback) return
   const known = toolNames(tools)
   if (known === null) {
     trace?.({ via: `${via}:no-enumeration` })
@@ -421,7 +440,7 @@ function applyScopeRestriction(tools, via, warn, trace, allow, { emptyAllow = fa
     warn('could not mask inherited tools: this engine lists no tools and rejected an empty allow list')
     return
   }
-  const keep = new Set([...CHAT_TOOL_NAMES, ATTACHMENT_TOOL_NAME])
+  const keep = new Set(allow)
   const deny = known.filter((name) => !keep.has(name) && name !== RUN_CODE_NAME)
   trace?.({ via, mode: 'deny-rest', known: known.length, deny })
   if (deny.length === 0) return
@@ -488,37 +507,6 @@ function toolNames(tools) {
     /* no enumeration on this engine */
   }
   return null
-}
-
-/**
- * Mask every tool this agent currently inherits from the global tool set.
- *
- * `tools.restrict` needs an agent scope and only affects inherited global
- * registrations, which is exactly the leak: rows in other plugins and bundles
- * register tools globally, and no preset list can remove them.
- *
- * @param {any} agent Agent created under this preset.
- * @param {(message: string) => void} warn
- * @param {((line: Record<string, unknown>) => void) | undefined} trace
- * @param {(agent: any) => { web: boolean }} stateOf Session state for this agent.
- */
-function stripTools(agent, warn, trace, stateOf) {
-  try {
-    const tools = agent?.ctx?.tools
-    if (tools === undefined) {
-      trace?.({ via: 'stripTools:no-service' })
-      return
-    }
-    const allow = []
-    if (stateOf(agent).web) allow.push(...CHAT_TOOL_NAMES)
-    // An upload in the current user message is the only reason to expose a
-    // file-reading tool; the next text-only message builds an empty list again.
-    if (turnAttachments(agent).size > 0) allow.push(ATTACHMENT_TOOL_NAME)
-    return applyScopeRestriction(tools, 'stripTools', warn, trace, allow, { emptyAllow: true })
-  } catch (error) {
-    trace?.({ via: 'stripTools:error', message: error instanceof Error ? error.message : String(error) })
-    warn(`could not restrict tools: ${error instanceof Error ? error.message : String(error)}`)
-  }
 }
 
 /**

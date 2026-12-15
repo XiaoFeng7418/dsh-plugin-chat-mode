@@ -9,7 +9,7 @@
  * @module dsh-plugin-chat-mode/commands
  */
 
-import { clampTemperature, PROMPT_MODES, saveConfigFile, TEMPERATURE_MAX, TEMPERATURE_MIN } from './options.js'
+import { clampTemperature, isDeepSeekProvider, PROMPT_MODES, saveConfigFile, TEMPERATURE_MAX, TEMPERATURE_MIN } from './options.js'
 import { promptForTone, TONES } from './prompts.js'
 import { INSTANCE_ID, resolveTemperature, savingsOf, usageOf } from './session.js'
 
@@ -103,7 +103,7 @@ export function savingsText(state, options, sessionId) {
     `本次会话：${stats.calls} 次请求，输入 ${stats.input} tokens，输出 ${stats.output} tokens。`,
     `按 Standard 基线 ${options.savingsBaseline}/次 估算，${sign}约 ${Math.abs(stats.saved).toLocaleString('en-US')} 输入 tokens` +
       `${stats.ratio > 0 ? `（约 ${stats.ratio.toFixed(1)} 倍）` : ''}。`,
-    '这是估算值，不是账单；仅按 token 计，未含缓存与思考 token 差异。',
+    '输入包含缓存读取和写入。节省量是估算值，未按缓存或思考的费率折算。',
   ].join('\n')
 }
 
@@ -179,10 +179,12 @@ export function registerChatCommands(ctx, deps) {
 
   const handleStatus = (agent) => {
     const state = deps.stateOf(agent)
-    const actual = agent?.model?.current?.()?.reasoningEffort
+    const selection = agent?.model?.current?.()
+    const actual = selection?.reasoningEffort
     // A model-seat or composer selection can supersede the last /think pin.
     const mode = state.thinking === 'auto' ? 'auto' : actual === state.thinking ? 'pin' : '模型选择'
-    const current = actual ?? (options.defaultThinking === 'off' ? '关闭' : '适配器默认')
+    const defaultOff = !state.thinkingSelected && options.defaultThinking === 'off' && isDeepSeekProvider(selection?.provider)
+    const current = actual ?? (defaultOff ? '关闭' : '适配器默认')
     const thinking = `${current}（${mode}）`
     const base = statusText(state, options, thinking)
     return `${base}\n${channel}`
@@ -235,34 +237,49 @@ export function registerChatCommands(ctx, deps) {
     return `温度设为 ${String(state.temperature)}（下一轮生效：${effective === null ? '不发送' : String(effective)}）。`
   }
 
-  const handleThink = (invocation) => {
+  const handleThink = async (invocation) => {
     const parsed = parseThink(String(invocation?.rawInput ?? ''))
-    if (parsed.error !== undefined) return parsed.error
+    if (parsed.error !== undefined) return { kind: 'error', text: parsed.error }
     const agent = invocation?.agent
     const state = deps.stateOf(agent)
-    if (parsed.thinking !== undefined) state.thinking = parsed.thinking
     const current = agent?.model?.current?.()
-    let applied = '仅影响本会话的温度规则（当前 agent 无模型选择）'
-    if (current?.provider !== undefined && current?.model !== undefined) {
-      try {
-        /** @type {{ provider: string, model: string, reasoningEffort?: string }} */
-        const selection = { provider: current.provider, model: current.model }
-        if (parsed.effort !== undefined) selection.reasoningEffort = parsed.effort
-        agent.model.select(selection)
-        applied = parsed.effort === undefined ? '已回到适配器默认档位' : `已切到 ${parsed.effort}`
-      } catch (error) {
-        warn(`could not switch thinking: ${error instanceof Error ? error.message : String(error)}`)
-        applied = '切换失败，详情见日志'
-      }
+    if (current?.provider === undefined || current?.model === undefined) {
+      return { kind: 'error', text: '请先选择模型，再切换思考档位。' }
     }
+    try {
+      /** @type {{ provider: string, model: string, reasoningEffort?: string }} */
+      const selection = { provider: current.provider, model: current.model }
+      if (parsed.effort !== undefined) selection.reasoningEffort = parsed.effort
+      // Like DSH's model picker, validate before recording. Keep the original
+      // selection: the returned config materializes defaults even for /think auto.
+      if (typeof ctx.llm?.resolveCallConfig === 'function') {
+        await ctx.llm.resolveCallConfig(selection, invocation.signal)
+        const latest = agent.model.current()
+        if (invocation.signal?.aborted || latest?.provider !== current.provider || latest.model !== current.model
+          || latest.reasoningEffort !== current.reasoningEffort) {
+          return { kind: 'error', text: '操作已取消或模型选择已更改，未切换思考档位。' }
+        }
+      }
+      agent.model.select(selection)
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'UNSUPPORTED_REASONING_EFFORT') {
+        return { kind: 'error', text: `当前模型不支持 ${parsed.effort} 档，请在模型选择器中查看可用档位。` }
+      }
+      warn(`could not switch thinking: ${error instanceof Error ? error.message : String(error)}`)
+      return { kind: 'error', text: '思考档位切换失败，详情见日志。' }
+    }
+    if (parsed.thinking !== undefined) state.thinking = parsed.thinking
+    state.thinkingSelected = true
+    const applied = parsed.effort === undefined ? '已回到适配器默认档位' : `已切到 ${parsed.effort}`
     const actual = agent?.model?.current?.()?.reasoningEffort ?? '适配器默认'
     trace?.({ via: 'command:think', instance: INSTANCE_ID, sessionId: agent?.session?.id ?? null, choice: state.thinking, effort: parsed.effort ?? null })
-    return [
+    const text = [
       `思考档位：${state.thinking}（模型当前：${actual}）。${applied}。`,
       parsed.effort === 'off'
         ? '温度会照常发送（思考关闭时可发送 temperature）。'
         : '思考开启时不发送 temperature，避免与思考模式冲突。',
     ].join('\n')
+    return { kind: 'success', text }
   }
 
   const handleWeb = (invocation) => {
@@ -291,7 +308,10 @@ export function registerChatCommands(ctx, deps) {
         input: definition.input,
         // The rc.5 command contract is `{ kind: 'success', text }` or
         // `{ kind: 'error', text }`; anything else is rejected by the gateway.
-        handler: (/** @type {any} */ invocation) => ({ kind: 'success', text: definition.handler(invocation) }),
+        handler: (/** @type {any} */ invocation) => {
+          const result = definition.handler(invocation)
+          return typeof result === 'string' ? { kind: 'success', text: result } : result
+        },
       })
     } catch (error) {
       warn(`could not register /${definition.name}: ${error instanceof Error ? error.message : String(error)}`)

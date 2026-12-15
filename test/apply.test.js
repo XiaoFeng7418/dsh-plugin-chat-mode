@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { apply } from '../src/index.js'
+import { webToolDefinitions } from '../src/webtools.js'
 import { CONCISE_PROMPT, CREATIVE_PROMPT, WEB_TONE_PROMPT, localDate } from '../src/prompts.js'
 
 /** The tone prompt as the plugin renders it: date prefix plus the body. */
@@ -324,7 +325,8 @@ test('web access and an upload share one allow list without leaking anything els
   assert.deepEqual(agent.restrictions.at(-1), { allow: ['web_search', 'web_fetch', 'read_attachment'] })
 })
 
-test('default thinking applies to the first turn of a fresh session only', () => {  const { listeners } = harness()
+test('default thinking applies to the first turn of a fresh session only', () => {
+  const { listeners } = harness()
   const claimed = listeners.get('agent/inbox/claimed')
   const first = fakeAgent()
   claimed({ agent: first.agent, turn: 1 })
@@ -356,7 +358,8 @@ test('temperature follows /temp and the creative default', async () => {
   assert.equal((await request({ agent: creative.agent }, next)).temperature, undefined)
 
   const thinking = fakeAgent({ reasoningEffort: 'high' })
-  assert.equal((await request({ agent: thinking.agent }, next)).temperature, undefined)
+  const high = async () => ({ ...await next(), reasoningEffort: 'high' })
+  assert.equal((await request({ agent: thinking.agent }, high)).temperature, undefined)
 })
 
 test('/temp overrides a temperature already pinned in the request header', async () => {
@@ -388,21 +391,17 @@ test('commands return the success result shape the gateway accepts', () => {
   }
 })
 
-test('/chat savings reports the usage the plugin accumulated', () => {
+test('/chat savings uses the final message even if its stream contains multiple usage frames', async () => {
   const h = harness({ savingsBaseline: 1000 })
   const agent = fakeAgent({ sessionId: 'session-x' }).agent
-  const stream = h.listeners.get('llm/stream')
-  const wrapped = stream({ sessionId: 'session-x' }, async function* () {
-    yield { type: 'usage', usage: { inputTokens: 400, outputTokens: 20 } }
+  await h.listeners.get('agent/request')({ agent }, async () => agent.model.current())
+  const usage = { inputTokens: 300, cacheReadTokens: 80, cacheWriteTokens: 20, outputTokens: 20 }
+  h.listeners.get('session/event')(agent.session, {
+    type: 'assistant/message', data: { usage, stream: [{ type: 'usage', usage: { inputTokens: 300 } }, { type: 'usage', usage }] },
   })
-  return (async () => {
-    for await (const _chunk of wrapped) {
-      /* drain */
-    }
-    const savings = h.run('chat', agent, 'savings')
-    assert.match(savings.text, /1 次请求/u)
-    assert.match(savings.text, /省下约 600/u)
-  })()
+  const savings = h.run('chat', agent, 'savings')
+  assert.match(savings.text, /1 次请求/u)
+  assert.match(savings.text, /省下约 600/u)
 })
 
 test('/chat save writes the current session into the user override file', () => {
@@ -431,13 +430,9 @@ test('a trace file records the mount mask, the usage and the request', async () 
   const result = await h.listeners.get('agent/request')({ agent: off.agent }, next)
   assert.equal(result.temperature, 1)
 
-  const stream = h.listeners.get('llm/stream')
-  const chunks = stream({ sessionId: 'session-t' }, async function* () {
-    yield { type: 'usage', usage: { inputTokens: 7, outputTokens: 1 } }
+  h.listeners.get('session/event')(off.agent.session, {
+    type: 'assistant/message', data: { usage: { inputTokens: 7, outputTokens: 1 } },
   })
-  for await (const _chunk of chunks) {
-    /* drain */
-  }
 
   const lines = readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   assert.equal(lines[0].via, 'apply')
@@ -494,7 +489,7 @@ test('/think keeps the temperature out of thinking requests even when /temp pinn
   h.run('temp', agent.agent, '0.8')
   assert.equal('temperature' in (await request({ agent: agent.agent }, next)), false, 'thinking requests never carry a temperature')
 
-  h.run('think', agent.agent, 'off')
+  await h.run('think', agent.agent, 'off')
   assert.deepEqual(agent.selections.at(-1), { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'off' })
   const offNext = async () => ({ provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'off', maxTokens: 100, temperature: 1 })
   assert.equal((await request({ agent: agent.agent }, offNext)).temperature, 0.8, 'non-thinking keeps the pinned temperature')
@@ -551,6 +546,7 @@ test('web toggles replace intersecting masks and later steps keep one active mas
     await h.listeners.get('agent/pre-step')({ agent: a.agent }, next)
   }
   assert.deepEqual([...a.activeRestrictions], [{ allow: ['web_search', 'web_fetch'] }])
+  assert.equal(a.restrictions.length, 2, 'unchanged allow lists are reused')
   h.run('web', a.agent, 'off')
   await h.listeners.get('agent/pre-step')({ agent: a.agent }, next)
   assert.deepEqual([...a.activeRestrictions], [{ allow: [] }])
@@ -662,10 +658,10 @@ test('definitions() wins over getAll() when both are available', () => {
   assert.deepEqual(h.presetRestrictions, [{ deny: ['bash'] }])
 })
 
-test('/chat follows the model seat after a previous /think command', () => {
+test('/chat follows the model seat after a previous /think command', async () => {
   const h = harness()
   const { agent } = fakeAgent()
-  h.run('think', agent, 'high')
+  await h.run('think', agent, 'high')
   agent.model.select({ ...agent.model.current(), reasoningEffort: 'off' })
   assert.match(h.run('chat', agent, '').text, /thinking=off/)
 })
@@ -694,4 +690,112 @@ test('/web and /chat report the same provider without hardcoded fees or token co
     assert.doesNotMatch(receipt, /免按次费|¥|455/u)
     assert.match(h.run('web', agent, 'off').text, /^联网已关闭：/u)
   }
+})
+
+test('rc.2 uses the prepared effort even if the next selection has changed', async () => {
+  const h = harness()
+  const { agent } = fakeAgent({ reasoningEffort: 'off' })
+  const request = h.listeners.get('agent/request')
+  const off = agent.model.current()
+  const high = { ...off, reasoningEffort: 'high', temperature: 0.3 }
+  assert.equal('temperature' in await request({ agent }, async () => high), false)
+  assert.equal('temperature' in await request({ agent }, async () => ({ provider: off.provider, model: off.model })), false)
+  agent.model.select(high)
+  assert.deepEqual(await request({ agent }, async () => off), { ...off, temperature: 1 })
+})
+
+test('auto and tone changes replace our persisted temperature but respect other overrides', async () => {
+  const h = harness()
+  const { agent } = fakeAgent({ reasoningEffort: 'off' })
+  const request = h.listeners.get('agent/request')
+  let header = agent.model.current()
+  const turn = async () => {
+    header = await request({ agent }, async () => header)
+    return header['temperature']
+  }
+  h.run('temp', agent, '0.3')
+  assert.equal(await turn(), 0.3)
+  h.run('temp', agent, 'auto')
+  assert.equal(await turn(), 1)
+  h.run('tone', agent, 'creative')
+  assert.equal(await turn(), 1.28)
+  h.run('tone', agent, 'web')
+  assert.equal(await turn(), 1)
+  Object.assign(header, { temperature: 0.7 })
+  assert.equal(await turn(), 0.7)
+})
+
+test('explicit /think auto survives the first claim and rejected selection leaves the old pin intact', async () => {
+  const h = harness()
+  const { agent } = fakeAgent()
+  await h.run('think', agent, 'auto')
+  h.listeners.get('agent/inbox/claimed')({ agent, turn: 1 })
+  assert.equal(agent.model.current().reasoningEffort, undefined)
+  assert.match(h.run('chat', agent, '').text, /thinking=适配器默认/u)
+  await h.run('think', agent, 'high')
+  agent.model.select = () => { throw new Error('rejected') }
+  const rejected = await h.run('think', agent, 'off')
+  assert.equal(rejected.kind, 'error')
+  assert.match(h.run('chat', agent, '').text, /thinking=high（pin）/u)
+})
+
+test('the host plugin and the pinned web runtime share the same isolated Cordis group', () => {
+  const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+  const web = patch.split('          - id: chat-web\n')[1]?.split('\n          - id: ')[0]
+  assert.ok(web)
+  assert.match(web, /isolate:\n +web: true/)
+  assert.match(web, /searchProvider: deepseek-official/)
+  assert.match(web, /^              - id: chat-mode\n +name: dsh-plugin-chat-mode$/m)
+})
+
+test('web_search stops before issuing another query after cancellation', async () => {
+  const controller = new AbortController()
+  const calls = []
+  const [search] = webToolDefinitions({ async search({ query }) {
+    calls.push(query)
+    controller.abort()
+    return { sources: [] }
+  } })
+  await assert.rejects(search.execute({ queries: ['first', 'second'] }, { signal: controller.signal }), { name: 'AbortError' })
+  assert.deepEqual(calls, ['first'])
+})
+
+test('rc.2 web_search pins the request provider across queries and passes cancellation through', async () => {
+  const calls = []
+  const [search] = webToolDefinitions({ async search(args, signal) {
+    calls.push({ args, signal })
+    return { sources: [], truncated: false }
+  } })
+  const { signal } = new AbortController()
+  let reads = 0
+  const agent = { session: { requestContext: () => ({ provider: ++reads === 1 ? 'current' : 'future' }) } }
+  await search.execute({ queries: ['first', 'second'] }, { agent, signal })
+  await search.execute({ queries: ['legacy'] }, { signal })
+  assert.deepEqual(calls, [
+    { args: { query: 'first', maxResults: 10, llmProvider: 'current' }, signal },
+    { args: { query: 'second', maxResults: 10, llmProvider: 'current' }, signal },
+    { args: { query: 'legacy', maxResults: 10 }, signal },
+  ])
+})
+
+test('rc.2 counts only committed assistant usage, including cache, once per step', async () => {
+  const h = harness()
+  const { agent } = fakeAgent({ reasoningEffort: 'off' })
+  const { session } = agent
+  await h.listeners.get('agent/request')({ agent }, async () => agent.model.current())
+  const usage = { inputTokens: 70, cacheReadTokens: 20, cacheWriteTokens: 10, outputTokens: 2, totalTokens: 102, reasoningTokens: 1 }
+  const savings = () => h.run('chat', agent, 'savings').text
+  assert.match(savings(), /还没有请求记录/u)
+  const publish = h.listeners.get('session/event')
+  publish(session, { type: 'assistant/attempt', data: { usage } })
+  publish(session, { type: 'assistant/message', data: {} })
+  publish({ id: 'other' }, { type: 'assistant/message', data: { usage } })
+  assert.match(h.run('chat', { session: { id: 'other' } }, 'savings').text, /还没有请求记录/u)
+  publish(session, { type: 'assistant/message', seq: 10, data: { usage } })
+  publish(session, { type: 'assistant/message', seq: 11, data: { usage } })
+  h.listeners.get('agent-preset/selected')(session.id, 'standard')
+  publish(session, { type: 'assistant/message', seq: 12, data: { usage } })
+  assert.match(savings(), /2 次请求，输入 200 tokens，输出 4 tokens/u)
+  h.listeners.get('session/disposed')(session)
+  assert.match(savings(), /还没有请求记录/u)
 })

@@ -4,6 +4,30 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-15
+
+### Changed
+
+- Adapted Chat Mode to DSH `0.3.0-rc.2`. On a clean, real host with
+  `agent-team` enabled, plain chat exposed 0 tools, Search exposed 2 and
+  adding a large text attachment exposed 3. The next text-only turn with
+  Search off exposed 0. This check used a synthetic model with no external
+  calls. On `0.3.0-rc.1`, agent-local team tools can still remain visible.
+
+### Fixed
+
+- Replace per-agent tool restrictions when Search or attachments change
+  and release them when leaving Chat Mode or disposing of the agent.
+- Count final assistant usage once per step in `/chat savings`, including
+  cache reads and writes. Exclude interim counts and title generation.
+- Use the prepared request’s effort for temperature. Refresh the plugin’s
+  previous value on `/temp auto` and tone changes.
+- Respect model-specific thinking levels, validate `/think` before saving
+  a selection and honour `/think auto` on the first turn.
+- Use the preset’s isolated web service by default. Pass the request’s LLM
+  provider to search and stop issuing queries after cancellation. Keep
+  newer Search confirmations when an earlier click finishes late.
+
 ## [0.7.0] - 2026-12-14
 
 ### Changed
@@ -332,6 +356,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Initial release: a `Chat` preset with no tool rows, a short tone prompt, no
   environment snapshot and a `temperature` of 1.
 
+[0.7.1]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.4.1...v0.5.0

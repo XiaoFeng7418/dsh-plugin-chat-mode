@@ -9,41 +9,46 @@ For readers who want the implementation details, want to explain a difference, o
 - The **preset** comes from `preset-chat-mode` (`config.id: chat-mode`) in `cordis.patch.yml`. It skips the usual work tools. The plugin exposes web and attachment tools based on the session and the current message.
 - **The system prompt is replaced wholesale.** The `chat-mode` row registers a `complete: true` system-prompt section; after `assemble()` it becomes the only section, so the harness identity, engineering rules and persona paragraphs are all dropped. Its `text` is a function that reads session state from `context.agent`, which is how one section serves different tones per session. In the `empty` tone the text is `''`, and the serialized `system` field disappears entirely.
 - **Environment snapshot.** `suppressRuntimeContext()` drops OS / git / cwd / file-tree context. Content that other plugins inject as **user messages** (workspace reminders, memory blocks) is outside this plugin's reach and still appears.
-- **Inherited tools** are filtered at the preset and agent levels with `tools.restrict`. The plugin tries `allow` first, then an explicit `deny` list or an empty `allow` list. Tools registered directly on individual agents can remain visible on some engines.
-- **Temperature.** The `agent/request` waterfall adds `temperature` to the resolved call config. It is only sent on non-thinking requests; when thinking is on it is stripped even if a temperature was pinned. That hook is marked deprecated upstream ("no replacement API" for per-request controls); if a future release removes it the option silently becomes a no-op instead of breaking chat.
+- **Tool filtering** uses `tools.restrict` at both preset and agent scope. When Search or attachments change, the plugin releases the old agent restriction before applying the new one so the lists do not intersect. Switching away from Chat Mode, disposing of the agent or unloading the plugin releases the corresponding restrictions.
+- **Temperature** follows the effort already resolved for this request in `agent/request`. Selecting the next model does not affect the current request. The plugin leaves `provider`, `model` and `reasoningEffort` unchanged.
 - **Compaction.** The preset mounts the standard `compaction-basic` backend; it only runs under context pressure and never adds text to ordinary turns.
 - **No default preset is modified.** New loader/preset ids (`preset-chat-mode` / `chat-mode`) are used because a Cordis patch replaces a same-id row wholesale rather than merging.
 - **Installation.** `dsh plugin add` records the package in the profile dependencies and `dsh.profile.bundles`; the bundle's `dsh.bundle.patch` points at `cordis.patch.yml`, and the loader inserts the `preset-chat-mode` row at startup.
 
 ## Request shape
 
-Approximate for the same message with empty history:
+This example shows a first DeepSeek turn with empty history. Fields vary by model, adapter and installed plugins.
 
 | Field | Standard mode | Chat mode (`web-tone`) |
 | --- | --- | --- |
 | `system` | several KB of workflow rules + environment snapshot | a short Chinese prompt asking for replies in the user’s language |
 | `tools` | ~20–103 schemas depending on installed plugins | web and attachment tools as needed, possibly `[]` when none are present |
-| `thinking` | `enabled`, effort `high` by default | `disabled` by default |
-| `temperature` | absent (provider default) | `1` |
+| `thinking` | Depends on the model and adapter | Defaults to `off` if no level was selected and the host emits `agent/inbox/claimed` |
+| `temperature` | Depends on call settings | Defaults to `1` when thinking is known to be off |
 | `max_tokens` | the harness' configured cap | the same cap (this plugin does not change it) |
 
 With `promptMode: "empty"` the `system` field is absent as well.
 
 `web-tone`, `concise` and `creative` prepend the local date as `今天是YYYY-MM-DD。` by default. This string stays the same throughout the local day. Use `includeDate: false` to omit it. `empty` and `custom` never add the date.
 
-### Engine differences (`rc.1` / `rc.5` / `0.3`)
+### Engine differences
 
-| Behaviour | `rc.5` (desktop) | `rc.1` (pinned by DSH Go) | `0.3` (`dsh-v0.3.0-alpha.1` through `dsh-v0.3.0-rc.1`) |
-| --- | --- | --- | --- |
-| Body with no tools | still emits an empty `"tools": []` (about 15 bytes, no schemas — produced by the engine's `dsh-llm` layer, not removable by a plugin) | same | same |
-| Global tool mask | `allow` narrowed to this mode's web and attachment tools | as left | a preset scope can never `allow` its own names (the engine validates against the *inherited* list), so that path fails and the mask falls back to **deny enumeration**, denying every non-chat tool by name; at mount time the scope has no selected root, so `getAll()` throws and the mask falls back to **`allow: []`**, which needs no names and leaves the scope's own web/attachment tools visible |
-| Tool enumeration | `tools.definitions()` | none (allow only) | `definitions()` was removed in favour of `tools.getAll(scope)`; the scope is an opaque engine key, so a plugin can only ask for the global view |
-| `when` on `register` | supported | unsupported (registered unconditionally, hidden by `allow`) | unsupported: `register` takes one argument and drops the second silently; the plugin passes `when` only where `definitions()` exists (`rc.5`) and relies on the agent-level `allow` elsewhere |
-| `agent-teams`' nine tools | registered globally, so `tools.restrict` removes them | registered on **each agent's own scope**; `tools.restrict` only affects global registrations by design, so they stay | same as rc.1 |
-| `agent/inbox/claimed` | dispatched normally | **not dispatched**; v0.2.0 routes session overrides and the default non-thinking turn through `pre-step` / `request`, so it does not depend on it | still dispatched |
-| Short-turn input | ~1.9K tokens | ~3.9K tokens (leftover scoped tools plus context injected by other plugins) | ~1.9K tokens |
+We inspected request tool lists on a clean, real DSH `0.3.0-rc.2` host with `agent-team` enabled. The check used a synthetic model and made no external model, search or fetch calls.
 
-One masking chain covers all three: `restrict({ allow })` first (it works on an agent scope and on DSH Go); when a preset scope rejects it, enumerate what the scope can see (`definitions()` then `getAll()`) and `deny` every name that is not ours; when even that fails (a 0.3 preset scope has no selected root at mount time), fall back to `restrict({ allow: [] })` — a restriction only filters inherited layers, so the scope's own web and attachment tools stay visible. `run_code` never enters either list because the engine rejects it. `agent/request` only sets `temperature` and never rewrites `provider` / `model` / `reasoningEffort` (the engine throws on those). The 0.3 claims here were checked against the `dsh-v0.3.0-rc.1` engine source.
+| Request | Tools | Names |
+| --- | ---: | --- |
+| Plain chat | 0 | None |
+| Search on | 2 | `web_search`, `web_fetch` |
+| Search on with a large text attachment | 3 | `web_search`, `web_fetch`, `read_attachment` |
+| Next text-only turn with Search off | 0 | None |
+
+Attachment access lasts one turn. Leaving Search on keeps the two web tools on the next text-only turn. The host may serialize an empty list as `"tools": []`.
+
+- On `0.3.0-rc.1`, team tools registered directly on the agent bypass inherited restrictions. Up to nine extra tools can remain visible.
+- `0.2.2-rc.1` (DSH Go) can also retain team tools. It does not emit `agent/inbox/claimed`, so the plugin reads the current user message in `agent/pre-step`.
+- `0.2.2-rc.5` supports `tools.definitions()` and registration with `when`. On `0.3`, the plugin enumerates tools with `tools.getAll()` and controls visibility with a per-agent `allow` list.
+
+Both scopes try `allow` first. If the preset cannot allow its own names, the plugin builds a `deny` list or uses `allow: []` to hide inherited tools when enumeration fails. At agent scope it tries an empty list first if the requested list fails. Restrictions always exclude `run_code` from their lists.
 
 ### Coexisting with the official `chat` preset
 
@@ -51,22 +56,19 @@ DSH 0.3 ships its own chat mode: `packages/bundle/web-app/presets/chat.patch.yml
 
 `agent-preset-registry.register()` throws on a duplicate preset id, so since v0.6.0 this plugin uses loader row `preset-chat-mode`, preset id `chat-mode` and the display name `Chat Mode (lightweight+)`, and can be installed next to the official `chat`.
 
-## Thinking-level mapping
+## Thinking levels and temperature
 
-The DeepSeek Messages protocol has two thinking states; each level maps onto them (`@deepseek-ai/dsh-llm-deepseek/src/serialize.ts`):
+Levels depend on the selected provider and model. When switching from `off`, the button prefers `high`, then the model’s default thinking level, then the first non-`off` level. Switching requires support for both `off` and a thinking level.
 
-```ts
-effort = options.reasoningEffort
-      ?? connection.defaults.reasoningEffort
-      ?? (connection.defaults.thinking === 'disabled' ? 'off' : 'high')
-```
+`/think on` explicitly requests `high`. When the host provides `resolveCallConfig`, `/think` validates the choice before calling `agent.model.select()`. Unsupported levels leave the previous selection intact. `/think auto` clears the explicit level and honours the adapter default even on the first turn.
 
-| Level | Request fields |
-| --- | --- |
-| `off` | `thinking: { type: "disabled" }`, no `output_config` |
-| `low` / `high` / `max` | `thinking: { type: "enabled" }` plus `output_config: { effort: "low" \| "high" \| "max" }` |
+A request may carry `temperature` when its resolved effort is `off`, or when effort is `auto` or unset and the matching provider and model explicitly report no thinking support. All other cases and `/temp off` strip any existing temperature. `/temp auto` and tone changes update the plugin’s previous value while preserving a different value from another source.
 
-With nothing recorded the adapter defaults to `high`, the DeepSeek web client's deep-thinking level, so `/think on` matches that switch. A `temperature` is sent only on requests known not to think: always at the `off` level, and on `auto` / no recorded level only when the model catalog explicitly reports `supportsThinking === false`; an unknown capability keeps the strict rule (nothing sent) because the adapter then assumes thinking. `/think` writes the level through `agent.model.select()`, so it applies from the next turn.
+## Search and usage
+
+`chat-mode` shares the isolated `chat-web` group with the `web` service. It uses `deepseek-official` search and `http` fetch by default. `webSearchProvider: "inherit"` uses the host’s root `web` service when available and falls back to the preset. `web_search` passes the current request’s provider as `llmProvider` to each query and stops issuing queries on cancellation.
+
+`/chat savings` counts each Chat Mode step once, using the final `usage` reported in `assistant/message`. Input is `inputTokens + cacheReadTokens + cacheWriteTokens` and output is `outputTokens`. It skips `totalTokens` and `reasoningTokens` to avoid double counting, and excludes interim stream counts and title generation. The counters reset when the host disposes of the session.
 
 ## Configuration
 
@@ -77,12 +79,12 @@ With nothing recorded the adapter defaults to `high`, the DeepSeek web client's 
 | `promptMode` | `web-tone`, `empty`, `concise`, `creative`, `custom` | `web-tone` | System-prompt style |
 | `customPrompt` | string | `""` | Used when `promptMode` is `custom` |
 | `includeDate` | `true` / `false` | `true` | Prefixes `web-tone` / `concise` / `creative` with `今天是YYYY-MM-DD。`; never added to `empty` or `custom` |
-| `temperature` | number `0`–`1.5`, or `null` | `1` | Sent at `off`; on `auto` / no recorded level only when the catalog says `supportsThinking === false` (unknown sends nothing); `null` never sends one |
+| `temperature` | number `0`–`1.5`, or `null` | `1` | Default for non-creative tones. `null` disables this default |
 | `creativeTemperature` | `0`–`1.5` | `1.28` | Used by the `creative` tone while the temperature is `auto` |
 | `webSearch` | `true` / `false` | `false` | Allow web tools by default for new sessions |
 | `webSearchProvider` | `deepseek-official` / `inherit` | `deepseek-official` | Search channel of the isolated preset runtime; `inherit` uses the host's global `web` settings |
 | `savingsBaseline` | integer | `35967` | Standard input-token baseline used by `/chat savings` |
-| `defaultThinking` | `off` / `follow-ui` | `off` | Starts the first turn of a session without a recorded level with thinking off |
+| `defaultThinking` | `off` / `follow-ui` | `off` | Turn thinking off on the first DeepSeek turn if no choice was made. `follow-ui` keeps the host selection |
 | `traceFile` | path or `null` | `null` | Opt-in diagnostics, see below |
 
 ### `traceFile` diagnostics
@@ -91,14 +93,13 @@ With nothing recorded the adapter defaults to `high`, the DeepSeek web client's 
 { "traceFile": "~/.dsh/chat-mode-trace.jsonl" }
 ```
 
-Each line is a small JSON object: the mount (`via: apply`), the global tool mask (`via: maskGlobalTools`), a first-turn thinking decision (`via: agent/inbox/claimed`; absent on `rc.1`) and one per resolved model call (`via: agent/request`, with provider / model / effort / temperature / maxTokens). Message bodies and system-prompt text are never recorded.
+Each line is a JSON object. `agent/inbox/claimed` records the first-turn default decision (the event is absent on `0.2.2-rc.1`), `agent/request` logs the resolved route, effort and temperature, and `llm/usage` records final input and output counts. Message bodies and system-prompt text are never recorded.
 
-For the request itself, a session log already carries the authoritative pieces: `request/header` (model, tools, controls) and `system/message` (the system prompt). Together with one trace line they show the complete shape without recording conversation content.
+Check `request/header` in the session log for the model, tools and controls, and `system/message` for the system prompt.
 
 ### About the defaults
 
 - `defaultThinking: off` applies to the first turn of a session with no recorded reasoning level, and only on DeepSeek routes; restored or continued sessions keep their recorded level, and a level you pick in the UI later wins.
-- The plugin reads the level on every request, so turning thinking on in the UI immediately stops temperature injection.
 - Tone, temperature and web overrides live in memory. `/chat save` writes the tone, custom prompt, web setting and any explicit temperature choice. The host stores thinking effort with the selected model.
 
 ## Composer buttons and motion
@@ -107,7 +108,7 @@ The host loads `client.js` as a classic script. It registers with `window.__Modu
 
 - **Placement.** The component mounts in `conversation.input.left` when the `agentPreset` projection is `chat-mode`. Anchoring the buttons next to attachments keeps them still when the model selector changes width. A session key isolates pending actions and animations across conversations.
 - **DeepThink.** `useSyncExternalStore` subscribes to the session model directory. The button reads `pending ?? current` and calls `directory.select()`. When a selection fails, the host clears `pending` and the previous level reappears.
-- **Search.** A click calls `remote.commands.execute(sessionId, line, [])`. The client saves a change only when `ok` is true and `value.result.kind` is `success`. Typed `/web` and `/chat` commands use positional `command/executed(sessionId, name, result)` events. Help and error messages do not change the selection.
+- **Search.** A click calls `remote.commands.execute(sessionId, line, [])`. The client saves a change only when `ok` is true and `value.result.kind` is `success`. Typed `/web` and `/chat` commands use positional `command/executed(sessionId, name, result)` events. Help and error messages do not change the selection. A late click response cannot overwrite a newer confirmation.
 - **Cross-client sync.** The host has no live projection for web access. `localStorage` holds the last confirmed choice in this browser. Run `/chat` to refresh after restarting the host or changing the setting on another device.
 
 `useIconMotion` uses the Web Animations API to interpolate SVG geometry in a 14 × 14 viewBox over 420 ms. The two orbits stay at ±45°. Each minor radius contracts from 3.36 to 1.73, with the minima about 100 ms apart. The core pulses separately. Three globe meridians shift their horizontal Bézier coordinates while the rim, equator and poles stay fixed. At 210 ms the central meridian is a visible straight line through the centre.
@@ -138,7 +139,6 @@ Extracted text can appear in the conversation bubble and be available for follow
 - Thinking being off by default is this plugin's choice, not a DSH limitation; set `defaultThinking: follow-ui` to follow the adapter default.
 - The `empty` tone still triggers one small session-title request on the first message (DSH behaviour, ~64 max tokens), independent of this mode.
 - A DSH build that composes the preset roster is required: the desktop/web UI works; `dsh headless` does not compose presets and cannot use it.
-- On `0.2.2-rc.1` and `0.3.0-rc.1`, the nine agent-local tools (`list_agents`, `send_message`, `wait_agent`, `team_task_*`, …) cannot be removed by a plugin; the practical workaround is temporarily disabling `agent-teams`.
 
 ## Development
 

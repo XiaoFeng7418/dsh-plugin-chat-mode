@@ -105,9 +105,12 @@ export function webToolDefinitions(web, limits = {}) {
     async execute(args, execution) {
       const queries = Array.isArray(args?.queries) ? args.queries.filter((q) => typeof q === 'string' && q.trim().length > 0) : []
       if (queries.length === 0) throw new Error('web_search needs at least one query')
+      // The user may already have selected a different model for the next step.
+      const llmProvider = execution?.agent?.session?.requestContext?.()?.provider
       const blocks = []
       for (const query of queries.slice(0, 10)) {
-        const result = await web.search({ query, maxResults }, execution?.signal)
+        execution?.signal?.throwIfAborted?.()
+        const result = await web.search({ query, maxResults, ...(llmProvider ? { llmProvider } : {}) }, execution?.signal)
         blocks.push(formatSearch(query, result))
       }
       return { text: blocks.join('\n\n') }

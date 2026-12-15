@@ -30,13 +30,6 @@
         description: 轻量日常对话，支持深度思考、智能搜索、识图与文本和 DOCX 附件。
         order: 4
         plugins:
-          - id: chat-mode
-            name: dsh-plugin-chat-mode
-            config:
-              promptMode: web-tone
-              temperature: 1
-              defaultThinking: off
-              webSearchProvider: deepseek-official
           # The preset has its own search provider. Leave the user's global
           # Web settings and Standard mode untouched.
           - id: chat-web
@@ -54,6 +47,15 @@
                 name: '@deepseek-ai/dsh-web-search-deepseek'
               - id: chat-web-fetch
                 name: '@deepseek-ai/dsh-web-fetch-http'
+              # The consumer needs to be inside the same isolation boundary.
+              # Only webSearchProvider: inherit resolves the root web service.
+              - id: chat-mode
+                name: dsh-plugin-chat-mode
+                config:
+                  promptMode: web-tone
+                  temperature: 1
+                  defaultThinking: off
+                  webSearchProvider: deepseek-official
           # Keep long chats usable without adding any user-visible tool. The
           # engine only runs when the context window is under pressure; ordinary
           # turns get no extra system text.

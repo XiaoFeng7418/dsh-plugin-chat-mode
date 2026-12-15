@@ -540,3 +540,82 @@ test('typed commands use the host’s positional receipt, ignore help and errors
   assert.equal(selected(), false)
   view.unmount()
 })
+
+test('rc.2 matches the exact directory route and only submits supported efforts', async () => {
+  const h = fixture()
+  const current = { provider: 'provider', model: 'model' }
+  const group = (id, levels, defaultEffort) => ({
+    id, models: [{ id: 'model', reasoning: { defaultEffort, efforts: levels.map(id => ({ id, name: id })) } }],
+  })
+  const groups = [group('other', ['off', 'high'], 'off'), group('provider', ['off', 'low'], 'low')]
+  const button = () => h.view.render().children[0].props
+  h.props.directoryStore.set({ current, groups })
+  assert.equal(button().active, true)
+  await button().onClick()
+  assert.equal(h.selections.at(-1).reasoningEffort, 'off')
+  h.props.directoryStore.set({ current: { ...current, reasoningEffort: 'off' }, groups })
+  await button().onClick()
+  assert.equal(h.selections.at(-1).reasoningEffort, 'low')
+  for (const levels of [['off'], ['high'], []]) {
+    h.props.directoryStore.set({ current, groups: [group('provider', levels, levels[0])] })
+    assert.equal(button().unavailable, true)
+    await button().onClick()
+    assert.equal(h.selections.length, 2)
+  }
+  h.view.unmount()
+})
+
+test('rc.2 waits for the catalog to confirm the selected route before sending an effort', async () => {
+  const h = fixture()
+  const { current } = h.props.directoryStore.getSnapshot()
+  const groups = [{ id: current.provider, models: [{ id: current.model, reasoning: { efforts: [{ id: 'high' }, { id: 'off' }] } }] }]
+  for (const snapshot of [{ groups, routable: null }, { groups: [], routable: false }, { groups: [] }]) {
+    h.props.directoryStore.set({ ...snapshot, current })
+    const button = h.view.render().children[0].props
+    assert.equal(button.unavailable, true)
+    await button.onClick()
+  }
+  assert.equal(h.selections.length, 0)
+  h.props.directoryStore.set({ groups, current, routable: true })
+  await h.view.render().children[0].props.onClick()
+  assert.equal(h.selections[0].reasoningEffort, 'high')
+  h.view.unmount()
+})
+
+test('DeepSeek starts off before the first choice, then follows the model default on auto', () => {
+  const h = fixture()
+  const current = { provider: 'deepseek-account', model: 'flash' }
+  const reasoning = { defaultEffort: 'high', efforts: [{ id: 'high' }, { id: 'off' }] }
+  const groups = [{ id: current.provider, models: [{ id: current.model, reasoning }] }]
+  h.props.directoryStore.set({ current, groups })
+  const button = (fresh) => h.view.render({ ...h.props, isUnselected: () => fresh }).children[0].props
+  assert.equal(button(true).active, false)
+  assert.equal(button(false).active, true)
+  h.view.unmount()
+})
+
+test('a click before the next render respects an external pending model selection', async () => {
+  const h = fixture()
+  const click = h.view.value.children[0].props.onClick
+  const current = h.props.directoryStore.getSnapshot().current
+  h.props.directoryStore.set({ current, pending: { ...current, reasoningEffort: 'high' } })
+  await click()
+  assert.equal(h.selections.length, 0)
+  h.view.unmount()
+})
+
+test('newer typed status wins over both late success and failure of a web click', async () => {
+  for (const succeeds of [false, true]) {
+    const h = fixture()
+    const pending = h.view.value.children[1].props.onClick()
+    const confirmed = !succeeds
+    h.props.webState.set('session', confirmed)
+    h.executed('session')
+    if (succeeds) h.commands[0].resolve({ ok: true, value: { result: { kind: 'success' } } })
+    else h.commands[0].reject(new Error('late failure'))
+    await pending
+    assert.equal(h.view.render().children[1].props.active, confirmed)
+    assert.equal(h.props.webState.get('session'), confirmed)
+    h.view.unmount()
+  }
+})

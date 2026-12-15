@@ -390,6 +390,7 @@ window.__ModuleLoader__.load({
           className: props.className,
           'aria-description': props.tooltip,
           'aria-pressed': props.active,
+          'aria-disabled': props.unavailable || undefined,
           onClick: props.onClick,
           onPointerEnter: tooltip.enter,
           onKeyDown: (event) => { if (event.key === 'Escape') tooltip.leave() },
@@ -399,6 +400,27 @@ window.__ModuleLoader__.load({
         React.createElement('span', { className: 'chat-mode-icon' }, props.icon),
         React.createElement('span', null, props.label),
       )
+    }
+
+    /** Match both route keys. Providers can expose different efforts for the same model id. */
+    function thinkingToggle(directory, isUnselected) {
+      const selection = directory.pending ?? directory.current
+      const group = directory.groups?.find(group => group.id === selection?.provider)
+      const model = group?.models.find(model => model.id === selection?.model)
+      // Only older directories without a catalog need the legacy fallback.
+      const levels = directory.groups == null ? ['off', 'high']
+        : (model?.reasoning?.efforts ?? []).map(level => level.id)
+      const defaultEffort = model?.reasoning?.defaultEffort
+      const firstOff = !directory.pending && /^deepseek/i.test(selection?.provider) && isUnselected?.()
+      const effort = selection?.reasoningEffort ?? (firstOff ? 'off' : defaultEffort)
+      const active = effort != null && effort !== 'auto' && effort !== 'off'
+      const enabled = levels.includes('high') ? 'high'
+        : levels.includes(defaultEffort) && defaultEffort !== 'off' ? defaultEffort
+        : levels.find(id => id !== 'off')
+      // rc.2 may keep a stale selection and catalog during a refresh.
+      const unavailable = !selection || directory.routable === false || directory.routable === null
+        || !levels.includes('off') || !enabled
+      return { active, next: active ? 'off' : enabled, unavailable }
     }
 
     /** The two toggles, hidden unless this session runs the chat preset. */
@@ -413,18 +435,20 @@ window.__ModuleLoader__.load({
       // same tick, and a busy render must never turn the button into a
       // disabled control.
       const inFlight = React.useRef(false)
+      const webRevision = React.useRef(0)
       const thinkingInFlight = React.useRef(false)
 
       // DSH publishes pending immediately and clears it on success or failure.
-      const effort = (directory.pending ?? directory.current)?.reasoningEffort
-      const thinking = effort != null && effort !== 'auto' && effort !== 'off'
+      const { active: thinking, unavailable } = thinkingToggle(directory, props.isUnselected)
 
       const toggleThinking = React.useCallback(async () => {
         if (thinkingInFlight.current) return
-        const current = props.directoryStore.getSnapshot().current
-        if (current == null || directory.pending) return
+        const snapshot = props.directoryStore.getSnapshot()
+        const { current, pending } = snapshot
+        if (!current || pending) return
+        const { next, unavailable } = thinkingToggle(snapshot, props.isUnselected)
+        if (unavailable) return
         thinkingInFlight.current = true
-        const next = thinking ? 'off' : 'high'
         try {
           await props.select({ provider: current.provider, model: current.model, reasoningEffort: next })
         } catch {
@@ -432,7 +456,7 @@ window.__ModuleLoader__.load({
         } finally {
           thinkingInFlight.current = false
         }
-      }, [props, thinking, directory.pending])
+      }, [props])
 
       /**
        * Optimistic web toggle.
@@ -445,11 +469,14 @@ window.__ModuleLoader__.load({
       const toggleWeb = React.useCallback(async () => {
         if (inFlight.current) return
         inFlight.current = true
+        const revision = webRevision.current
         const previous = web
         const next = !web
         setWeb(next)
         try {
           const response = await props.runCommand(next ? '/web on' : '/web off')
+          // A typed /web or /chat may have already confirmed a newer value.
+          if (revision !== webRevision.current) return
           const result = response?.value?.result
           if (!response?.ok || result?.kind !== 'success') {
             setWeb(previous)
@@ -459,7 +486,7 @@ window.__ModuleLoader__.load({
         } catch {
           // Command failures surface in the transcript; the button must not
           // stay stuck in a state the Host rejected.
-          setWeb(previous)
+          if (revision === webRevision.current) setWeb(previous)
         } finally {
           inFlight.current = false
         }
@@ -477,7 +504,9 @@ window.__ModuleLoader__.load({
 
       const { subscribeExecuted, sessionId, webState } = props
       React.useEffect(() => subscribeExecuted((id) => {
-        if (id === sessionId) setWeb(webState.get(id))
+        if (id !== sessionId) return
+        webRevision.current++
+        setWeb(webState.get(id))
       }), [subscribeExecuted, sessionId, webState])
 
       if (preset !== CHAT_PRESET) return null
@@ -487,7 +516,10 @@ window.__ModuleLoader__.load({
         { className: 'chat-mode-toggles', 'data-theme': theme },
         React.createElement(Toggle, {
           active: thinking,
-          tooltip: label('先思考后回答，解决推理问题', 'Think before answering to solve reasoning tasks'),
+          unavailable,
+          tooltip: unavailable
+            ? label('当前模型无法切换深度思考', 'DeepThink cannot be toggled for this model')
+            : label('先思考后回答，解决推理问题', 'Think before answering to solve reasoning tasks'),
           onClick: toggleThinking,
           className: 'chat-mode-toggle chat-toggle-thinking',
           icon: React.createElement(ThinkIcon, { active: thinking }),
@@ -562,6 +594,7 @@ window.__ModuleLoader__.load({
               sessionId,
               webState,
               directoryStore: directory.store,
+              isUnselected: () => binding.session.projections.faceOf('modelSelection')?.getSnapshot()?.next === null,
               presetStore: binding.session.projections.faceOf('agentPreset'),
               select: (selection) => directory.select(selection),
               runCommand: (line) => remote.commands.execute(sessionId, line, []),
