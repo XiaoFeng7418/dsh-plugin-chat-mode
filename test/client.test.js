@@ -8,6 +8,12 @@ const pkg = JSON.parse(read('package.json'))
 const client = read('client.js').replace(/\r\n/g, '\n')
 const patch = read('cordis.patch.yml')
 
+test('the bundle advertises its DSH range to both the loader and the marketplace', () => {
+  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.1 <0.4.0-0')
+  assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
+  assert.ok(pkg.files.includes('cordis.patch.yml'))
+})
+
 function cssBlock(selector) {
   const start = client.indexOf(selector + ' {')
   assert.ok(start >= 0, 'missing CSS rule: ' + selector)

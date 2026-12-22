@@ -505,12 +505,17 @@ test('a parent rerender cannot revert a pending web click, and error receipts ro
   h.view.unmount()
 })
 
-test('typed commands use the host’s positional receipt, ignore help and errors, and stay session-scoped', () => {
+/** @param {{ mode: string }} [address] */
+function installedClient(address) {
   const h = harness()
   const preset = store('chat-mode')
+  const directory = store({ current: { provider: 'provider', model: 'model', reasoningEffort: 'off' } })
+  const selections = []
+  const requests = []
   const services = {
-    sessions: { binding: () => ({ session: { projections: { faceOf: () => preset } } }) },
-    modelDirectories: { directoryFor: () => ({ store: store({ current: null }) }) },
+    sessions: { subagentAddress: () => address, binding: () => ({ session: { projections: { faceOf: () => preset } } }) },
+    modelDirectories: { directoryFor: () => ({ store: directory, select: value => selections.push(value) }) },
+    remote: { commands: { execute: () => new Promise(resolve => requests.push(resolve)) } },
   }
   /** @type {any} */
   let slot
@@ -527,6 +532,11 @@ test('typed commands use the host’s positional receipt, ignore help and errors
   const session = component(slot.inject('a'))
   assert.equal(session.props.key, 'a')
   assert.notEqual(component(slot.inject('b')).props.key, session.props.key)
+  return { h, session, selections, requests, receipt: (...args) => receipt(...args) }
+}
+
+test('typed commands use the host’s positional receipt, ignore help and errors, and stay session-scoped', () => {
+  const { h, session, receipt } = installedClient()
   const view = h.mount(session.type, session.props)
   const selected = () => view.render().children[1].props.active
   receipt('b', 'web', { kind: 'success', text: '联网已开启：本轮起' })
@@ -539,6 +549,58 @@ test('typed commands use the host’s positional receipt, ignore help and errors
   receipt('a', 'chat', { kind: 'success', text: '会话状态：tone=web-tone  temp=1  web=off  thinking=high' })
   assert.equal(selected(), false)
   view.unmount()
+})
+
+test('rc.4 captures receipts without a mounted composer and ignores superseded clicks after remount', async () => {
+  const { h, session, receipt, requests } = installedClient()
+  const mount = () => h.mount(session.type, session.props)
+  receipt('a', 'web', { kind: 'success', text: '联网已开启：本轮起' })
+  const first = mount()
+  assert.equal(first.value.children[1].props.active, true)
+  const pending = first.value.children[1].props.onClick()
+  first.unmount()
+  receipt('a', 'chat', { kind: 'success', text: '会话状态：tone=web  temp=1  web=on  thinking=high' })
+  requests[0]({ ok: true, value: { result: { kind: 'success', text: '联网已关闭：' } } })
+  await pending
+  const second = mount()
+  assert.equal(second.value.children[1].props.active, true)
+  second.unmount()
+})
+
+test('web clicks follow the confirmed status, not usage text or the requested value', async () => {
+  const h = fixture()
+  for (const text of ['用法：/web on|off', '联网已关闭：']) {
+    const pending = h.view.value.children[1].props.onClick()
+    h.commands.at(-1).resolve({ ok: true, value: { result: { kind: 'success', text } } })
+    await pending
+    assert.equal(h.view.render().children[1].props.active, false)
+  }
+  h.view.unmount()
+})
+
+test('rc.4 model toggle follows the host subagent selection guard', async () => {
+  for (const mode of ['continuable', 'readonly']) {
+    const { h, session, selections } = installedClient({ mode })
+    const view = h.mount(session.type, session.props)
+    const button = view.value.children[0].props
+    assert.equal(button.unavailable, mode !== 'continuable')
+    await button.onClick()
+    assert.equal(selections.length, mode === 'continuable' ? 1 : 0)
+    view.unmount()
+  }
+})
+
+test('auto follows the model default and is not itself an enabled effort', () => {
+  const h = fixture()
+  const current = { provider: 'provider', model: 'model', reasoningEffort: 'auto' }
+  for (const defaultEffort of ['high', 'auto']) {
+    const reasoning = { defaultEffort, efforts: [{ id: 'off' }, { id: defaultEffort }] }
+    h.props.directoryStore.set({ current, groups: [{ id: current.provider, models: [{ id: current.model, reasoning }] }] })
+    const button = h.view.render().children[0].props
+    assert.equal(button.active, defaultEffort === 'high')
+    assert.equal(button.unavailable, defaultEffort === 'auto')
+  }
+  h.view.unmount()
 })
 
 test('rc.2 matches the exact directory route and only submits supported efforts', async () => {

@@ -210,6 +210,7 @@ export function apply(ctx, config = {}) {
   // tool that a newer harness build adds later stays out without a plugin
   // update, which a deny list of today's names would not guarantee.
   maskGlobalTools(ctx, warn, trace)
+  installChatRoot(ctx.tools)
 
   registerChatCommands(ctx, {
     options,
@@ -358,6 +359,30 @@ function defaultToNonThinking(agent, turn, warn, trace) {
   } catch (error) {
     warn(`could not default the reasoning effort: ${error instanceof Error ? error.message : String(error)}`)
   }
+}
+
+/**
+ * rc.4 can add tools (e.g. cua_run_code) directly to each Agent. They are
+ * exempt from restrict(), so filter the preset's final registry as well.
+ * Read the live, already restricted registrations supplied by setRoot, never
+ * ctx.tools itself: that would recurse. Older hosts only have restrict().
+ *
+ * @param {any} tools Preset-scoped tool service.
+ */
+function installChatRoot(tools) {
+  if (typeof tools?.setRoot !== 'function') return
+  const allowed = new Set([...CHAT_TOOL_NAMES, ATTACHMENT_TOOL_NAME])
+  /** @type {any} */
+  let registrations
+  tools.setRoot({
+    register() { throw new Error('Register chat tools through ctx.tools.register()') },
+    include(source) {
+      registrations = source
+      return () => { registrations = undefined }
+    },
+    get: (name, scope) => allowed.has(name) ? registrations?.get(name, scope) : undefined,
+    getAll: scope => (registrations?.getAll(scope) ?? []).filter(tool => allowed.has(tool.name)),
+  })
 }
 
 /**

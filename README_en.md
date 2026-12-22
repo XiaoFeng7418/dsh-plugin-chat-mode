@@ -16,10 +16,12 @@
 
 ## Install or update
 
-In the desktop app, open **Plugins → Add plugin** and paste the address for [v0.7.1](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.1).
+**Compatibility:** DSH `>=0.2.2-rc.1 <0.4.0-0`, verified on the `0.3.0-rc.4` runtime bundled with Desktop. The marketplace reads this range from the plugin manifest.
+
+In the desktop app, open **Plugins → Add plugin** and paste the address for [v0.7.2](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.2).
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.1
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.2
 ```
 
 Quit DSH completely, including the system tray, and reopen it. Start a conversation and select **Chat Mode (lightweight+)**. Look for two buttons on the left of the composer. A browser refresh alone may keep the old client bundle.
@@ -33,10 +35,10 @@ Choose one command. Replace `desktop` with your profile name if needed.
 
 ```sh
 # Pin the release
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.1
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.2
 
 # Install the release archive
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.1/dsh-plugin-chat-mode-0.7.1.tgz
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.2/dsh-plugin-chat-mode-0.7.2.tgz
 
 # Install from the default branch
 dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode
@@ -52,7 +54,7 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-plugin-chat-mode
 
 Switch to the **web interface** from the DSH Go sidebar. Under **Plugins → +**, add the GitHub address above and enable the plugin. Choose **Chat Mode (lightweight+)** in a new conversation. The native interface does not list DSH presets.
 
-On a clean, real DSH `0.3.0-rc.2` host with `agent-team` enabled, a plain chat request carried 0 tools, Search added 2, and a large text attachment brought the total to 3. With Search off, the next text-only turn returned to 0. The check used a synthetic model and made no external calls.
+On an isolated DSH `0.3.0-rc.4` host with computer use enabled, a plain chat request carried 0 tools, Search added 2, and a large text attachment brought the total to 3. With Search off, the next text-only turn returned to 0. The check used a synthetic model and made no external calls.
 
 On `0.3.0-rc.1`, team tools registered directly on the agent can remain visible. The plugin also supports `0.2.2-rc.1` (DSH Go) and `0.2.2-rc.5`. See the [engine notes](docs/TECHNICAL_en.md).
 

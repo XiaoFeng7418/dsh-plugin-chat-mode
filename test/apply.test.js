@@ -14,7 +14,7 @@ const dated = body => `今天是${localDate()}。${body}`
  * Build a fake preset context that records what the plugin registers.
  *
  * @param {Record<string, unknown>} [config]
- * @param {{ traceFile?: string, presetNames?: string[], rejectPresetAllow?: boolean, rejectPresetBatch?: boolean, presetDefinitionsThrows?: boolean, presetGetAllOnly?: boolean, presetGetAllThrows?: boolean, presetGetAllNames?: string[], presetOwnNamesUnknown?: boolean }} [extra]
+ * @param {{ setRoot?: (root: any) => void, traceFile?: string, presetNames?: string[], rejectPresetAllow?: boolean, rejectPresetBatch?: boolean, presetDefinitionsThrows?: boolean, presetGetAllOnly?: boolean, presetGetAllThrows?: boolean, presetGetAllNames?: string[], presetOwnNamesUnknown?: boolean }} [extra]
  */
 function harness(config = {}, extra = {}) {
   /** @type {Array<any>} */
@@ -59,6 +59,7 @@ function harness(config = {}, extra = {}) {
       },
     },
     tools: {
+      setRoot: extra.setRoot,
       ...(extra.presetGetAllOnly === true ? {} : {
         definitions: () => {
           if (extra.presetDefinitionsThrows === true) throw new Error('tools service not ready')
@@ -166,6 +167,34 @@ function sectionText(sections, agent) {
   const text = sections[0].text
   return typeof text === 'function' ? text({ agent }) : text
 }
+
+test('rc.4 preset root filters agent-local tools for both declaration and dispatch', () => {
+  /** @type {any} */
+  let root
+  let detach = () => {}
+  const local = { name: 'cua_run_code' }
+  const first = { visible: [local] }
+  const second = { visible: [local] }
+  const { registeredTools } = harness({}, { setRoot(registry) {
+    root = registry
+    detach = registry.include({
+      get: (name, scope) => scope.visible.find(tool => tool.name === name),
+      getAll: scope => scope.visible,
+    })
+  } })
+  assert.deepEqual(root.getAll(first), [])
+  assert.equal(root.get('cua_run_code', first), undefined)
+  const chat = registeredTools.map(entry => entry.definition)
+  first.visible.push(...chat, { name: 'another_local_tool' })
+  assert.deepEqual(root.getAll(first), chat)
+  for (const tool of chat) assert.equal(root.get(tool.name, first), tool)
+  assert.equal(root.get('web_search', second), undefined)
+  assert.deepEqual(root.getAll(second), [])
+  first.visible.splice(1)
+  assert.deepEqual(root.getAll(first), [])
+  detach()
+  assert.deepEqual(root.getAll(first), [])
+})
 
 test('registers one complete tone section with an agent-aware text function', () => {
   const { sections, suppressed } = harness()

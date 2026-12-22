@@ -4,6 +4,24 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2] - 2026-12-22
+
+### Changed
+
+- Declare `engines.dsh` as `>=0.2.2-rc.1 <0.4.0-0` for the marketplace
+  compatibility label and the DSH plugin loader.
+
+### Fixed
+
+- Keep agent-local tools such as `cua_run_code` out of Chat Mode on DSH
+  `0.3.0-rc.4`. The preset filters both declarations and dispatch. A four-turn
+  check on the Windows desktop runtime with a synthetic model confirmed
+  0 → 2 → 3 → 0 tools for chat, Search, Search with a file and chat again.
+- Respect the host's subagent model selection rules and resolve `auto`
+  against the model default rather than offering it as a thinking level.
+- Track confirmed Search state while the composer is unmounted. Ignore
+  usage hints and stale click responses after a newer command receipt.
+
 ## [0.7.1] - 2026-12-15
 
 ### Changed
@@ -356,6 +374,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Initial release: a `Chat` preset with no tool rows, a short tone prompt, no
   environment snapshot and a `temperature` of 1.
 
+[0.7.2]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.5.0...v0.6.0

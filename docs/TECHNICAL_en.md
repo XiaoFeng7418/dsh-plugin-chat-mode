@@ -33,7 +33,9 @@ With `promptMode: "empty"` the `system` field is absent as well.
 
 ### Engine differences
 
-We inspected request tool lists on a clean, real DSH `0.3.0-rc.2` host with `agent-team` enabled. The check used a synthetic model and made no external model, search or fetch calls.
+The manifest declares `engines.dsh` as `>=0.2.2-rc.1 <0.4.0-0`. The marketplace and loader include prereleases when matching this range. It includes DSH Go and `0.3.0-rc.4` but excludes 0.4 prereleases.
+
+We repeated the four turns below using the DSH `0.3.0-rc.4` runtime bundled with Windows Desktop, an isolated Web profile and a synthetic model. Results matched the earlier rc.2 check with `agent-team` enabled. No external model, search or fetch calls were made.
 
 | Request | Tools | Names |
 | --- | ---: | --- |
@@ -44,7 +46,8 @@ We inspected request tool lists on a clean, real DSH `0.3.0-rc.2` host with `age
 
 Attachment access lasts one turn. Leaving Search on keeps the two web tools on the next text-only turn. The host may serialize an empty list as `"tools": []`.
 
-- On `0.3.0-rc.1`, team tools registered directly on the agent bypass inherited restrictions. Up to nine extra tools can remain visible.
+- rc.4 registers `cua_run_code` directly on the agent, bypassing inherited restrictions. When `tools.setRoot()` is available, a preset-local registry limits both declarations and dispatch to the three names above, subject to the current agent restrictions. Other presets are unaffected. Older hosts need no extra registry package.
+- On older hosts without this API, agent-local team tools can remain visible. The earlier `0.3.0-rc.1` check showed nine extra tools.
 - `0.2.2-rc.1` (DSH Go) can also retain team tools. It does not emit `agent/inbox/claimed`, so the plugin reads the current user message in `agent/pre-step`.
 - `0.2.2-rc.5` supports `tools.definitions()` and registration with `when`. On `0.3`, the plugin enumerates tools with `tools.getAll()` and controls visibility with a per-agent `allow` list.
 

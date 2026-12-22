@@ -403,24 +403,37 @@ window.__ModuleLoader__.load({
     }
 
     /** Match both route keys. Providers can expose different efforts for the same model id. */
-    function thinkingToggle(directory, isUnselected) {
+    function thinkingToggle(directory, { isUnselected, modelSelectable }) {
       const selection = directory.pending ?? directory.current
       const group = directory.groups?.find(group => group.id === selection?.provider)
       const model = group?.models.find(model => model.id === selection?.model)
       // Only older directories without a catalog need the legacy fallback.
       const levels = directory.groups == null ? ['off', 'high']
-        : (model?.reasoning?.efforts ?? []).map(level => level.id)
+        : (model?.reasoning?.efforts ?? []).map(level => level.id).filter(id => id !== 'auto')
       const defaultEffort = model?.reasoning?.defaultEffort
       const firstOff = !directory.pending && /^deepseek/i.test(selection?.provider) && isUnselected?.()
-      const effort = selection?.reasoningEffort ?? (firstOff ? 'off' : defaultEffort)
+      const effort = selection?.reasoningEffort === 'auto' ? defaultEffort
+        : selection?.reasoningEffort ?? (firstOff ? 'off' : defaultEffort)
       const active = effort != null && effort !== 'auto' && effort !== 'off'
       const enabled = levels.includes('high') ? 'high'
         : levels.includes(defaultEffort) && defaultEffort !== 'off' ? defaultEffort
         : levels.find(id => id !== 'off')
       // rc.2 may keep a stale selection and catalog during a refresh.
-      const unavailable = !selection || directory.routable === false || directory.routable === null
+      const unavailable = !selection || modelSelectable?.() === false
+        || directory.routable === false || directory.routable === null
         || !levels.includes('off') || !enabled
       return { active, next: active ? 'off' : enabled, unavailable }
+    }
+
+    function webReceipt(name, result) {
+      if (result?.kind !== 'success' || typeof result.text !== 'string') return
+      if (name === 'web') {
+        const match = /^联网已(开启|关闭)：/.exec(result.text)
+        if (match) return match[1] === '开启'
+      } else if (name === 'chat') {
+        const match = /^会话状态：.*?\bweb=(on|off)\b/.exec(result.text)
+        if (match) return match[1] === 'on'
+      }
     }
 
     /** The two toggles, hidden unless this session runs the chat preset. */
@@ -439,14 +452,14 @@ window.__ModuleLoader__.load({
       const thinkingInFlight = React.useRef(false)
 
       // DSH publishes pending immediately and clears it on success or failure.
-      const { active: thinking, unavailable } = thinkingToggle(directory, props.isUnselected)
+      const { active: thinking, unavailable } = thinkingToggle(directory, props)
 
       const toggleThinking = React.useCallback(async () => {
         if (thinkingInFlight.current) return
         const snapshot = props.directoryStore.getSnapshot()
         const { current, pending } = snapshot
         if (!current || pending) return
-        const { next, unavailable } = thinkingToggle(snapshot, props.isUnselected)
+        const { next, unavailable } = thinkingToggle(snapshot, props)
         if (unavailable) return
         thinkingInFlight.current = true
         try {
@@ -469,24 +482,27 @@ window.__ModuleLoader__.load({
       const toggleWeb = React.useCallback(async () => {
         if (inFlight.current) return
         inFlight.current = true
-        const revision = webRevision.current
-        const previous = web
-        const next = !web
+        const revision = props.webRevision ?? webRevision
+        const ticket = ++revision.current
+        const previous = props.webState.get(props.sessionId) ?? web
+        const next = !previous
         setWeb(next)
         try {
           const response = await props.runCommand(next ? '/web on' : '/web off')
           // A typed /web or /chat may have already confirmed a newer value.
-          if (revision !== webRevision.current) return
+          if (ticket !== revision.current) return
           const result = response?.value?.result
-          if (!response?.ok || result?.kind !== 'success') {
+          const confirmed = response?.ok ? webReceipt('web', result) : undefined
+          if (confirmed === undefined) {
             setWeb(previous)
             return
           }
-          props.rememberWeb(props.sessionId, next)
+          setWeb(confirmed)
+          props.rememberWeb(props.sessionId, confirmed)
         } catch {
           // Command failures surface in the transcript; the button must not
           // stay stuck in a state the Host rejected.
-          if (revision === webRevision.current) setWeb(previous)
+          if (ticket === revision.current) setWeb(previous)
         } finally {
           inFlight.current = false
         }
@@ -540,6 +556,16 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'sessions', 'modelDirectories', 'remote', 'remote.commands'],
       apply(ctx) {
         const webState = new Map()
+        const revisions = new Map()
+        const revisionFor = id => {
+          if (!revisions.has(id)) revisions.set(id, { current: 0 })
+          return revisions.get(id)
+        }
+        const listeners = new Set()
+        const subscribeExecuted = listener => {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        }
         const sessions = ctx.get('sessions')
         const directories = ctx.get('modelDirectories')
         const remote = ctx.get('remote')
@@ -562,23 +588,16 @@ window.__ModuleLoader__.load({
           try {
             window.localStorage.setItem(`chat-mode:web:${sessionId}`, value ? 'on' : 'off')
           } catch { /* private mode */ }
+          for (const listener of listeners) listener(sessionId)
         }
 
         // Command UI emits three positional arguments. Only a successful
         // status receipt carries state. Help, usage and errors do not.
-        const subscribeExecuted = (listener) => ctx.on('command/executed', (sessionId, name, result) => {
-          if (result?.kind !== 'success' || typeof result.text !== 'string') return
-          let value
-          if (name === 'web') {
-            const match = /^联网已(开启|关闭)：/.exec(result.text)
-            if (match) value = match[1] === '开启'
-          } else if (name === 'chat') {
-            const match = /^会话状态：.*?\bweb=(on|off)\b/.exec(result.text)
-            if (match) value = match[1] === 'on'
-          }
+        ctx.on('command/executed', (sessionId, name, result) => {
+          const value = webReceipt(name, result)
           if (value === undefined) return
+          revisionFor(sessionId).current++
           rememberWeb(sessionId, value)
-          listener(sessionId)
         })
 
         // The right slot moves as the model seat changes width (Off ↔ High).
@@ -593,6 +612,11 @@ window.__ModuleLoader__.load({
             return {
               sessionId,
               webState,
+              webRevision: revisionFor(sessionId),
+              modelSelectable: () => {
+                const address = sessions.subagentAddress?.(sessionId)
+                return address == null || address.mode === 'continuable'
+              },
               directoryStore: directory.store,
               isUnselected: () => binding.session.projections.faceOf('modelSelection')?.getSnapshot()?.next === null,
               presetStore: binding.session.projections.faceOf('agentPreset'),
