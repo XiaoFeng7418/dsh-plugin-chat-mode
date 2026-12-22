@@ -152,8 +152,8 @@ window.__ModuleLoader__.load({
     /** Read one snapshot store through React's external-store contract. */
     function useSnapshot(store) {
       return React.useSyncExternalStore(
-        React.useCallback((listener) => store.subscribe(listener), [store]),
-        () => store.getSnapshot(),
+        React.useCallback((listener) => store ? store.subscribe(listener) : () => {}, [store]),
+        () => store?.getSnapshot(),
       )
     }
 
@@ -169,13 +169,13 @@ window.__ModuleLoader__.load({
      * system preference.
      */
     function detectTheme() {
+      let probe
       try {
-        const probe = document.createElement('div')
+        probe = document.createElement('div')
         probe.style.cssText = 'position:absolute;left:-9999px;top:0;width:1px;height:1px;'
           + 'background-color:var(--dsw-alias-bg-base,#ffffff)'
         document.body.appendChild(probe)
         const value = getComputedStyle(probe).backgroundColor
-        probe.remove()
         const match = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(value)
         if (match === null) return 'light'
         const [r, g, b] = [match[1], match[2], match[3]].map((part) => Number(part) / 255)
@@ -184,6 +184,8 @@ window.__ModuleLoader__.load({
         return luminance < 0.4 ? 'dark' : 'light'
       } catch {
         return 'light'
+      } finally {
+        probe?.remove()
       }
     }
 
@@ -440,20 +442,19 @@ window.__ModuleLoader__.load({
     /** The two toggles, hidden unless this session runs the chat preset. */
     function ChatToggles(props) {
       const preset = useSnapshot(props.presetStore)
-      const directory = useSnapshot(props.directoryStore)
+      // The slot stays mounted for other presets. Only listen for our return.
+      const enabled = preset === CHAT_PRESET
+      const directory = useSnapshot(enabled ? props.directoryStore : null)
       const { sessionId, pendingWeb, webState, rememberedWeb, subscribeWeb } = props
       const readWeb = React.useCallback(() => {
         return pendingWeb.get(sessionId)?.next ?? webState.get(sessionId) ?? rememberedWeb(sessionId) ?? false
       }, [sessionId, pendingWeb, webState, rememberedWeb])
-      const [web, setWeb] = React.useState(readWeb)
-      const [theme, setTheme] = React.useState(() => detectTheme())
+      const [webSnapshot, setWeb] = React.useState(() => enabled ? readWeb() : undefined)
+      const [theme, setTheme] = React.useState('light')
       // A ref, not state: it must already be true for a second click in the
       // same tick, and a busy render must never turn the button into a
       // disabled control.
       const thinkingInFlight = React.useRef(false)
-
-      // DSH publishes pending immediately and clears it on success or failure.
-      const { active: thinking, unavailable } = thinkingToggle(directory, props)
 
       const toggleThinking = React.useCallback(async () => {
         if (thinkingInFlight.current || props.presetStore.getSnapshot() !== CHAT_PRESET) return
@@ -500,7 +501,8 @@ window.__ModuleLoader__.load({
         else props.rememberWeb(sessionId, confirmed)
       }, [props, pendingWeb, sessionId, readWeb])
 
-      React.useEffect(() => {
+      React.useLayoutEffect(() => {
+        if (!enabled) return
         ensureStyles()
         const sync = () => setTheme(detectTheme())
         sync()
@@ -508,15 +510,23 @@ window.__ModuleLoader__.load({
         observer.observe(document.documentElement, { attributes: true })
         observer.observe(document.body, { attributes: true })
         return () => observer.disconnect()
-      }, [])
+      }, [enabled])
 
-      React.useEffect(() => {
+      React.useLayoutEffect(() => {
+        if (!enabled) {
+          setWeb(undefined)
+          return
+        }
         const unsubscribe = subscribeWeb(sessionId, setWeb)
         setWeb(readWeb()) // Catch changes between the first render and subscription.
         return unsubscribe
-      }, [subscribeWeb, sessionId, readWeb])
+      }, [enabled, subscribeWeb, sessionId, readWeb])
 
       if (preset !== CHAT_PRESET) return null
+      // Seed a returning icon before its first render, not via a toggle animation.
+      const web = webSnapshot ?? readWeb()
+      // DSH publishes pending immediately and clears it on success or failure.
+      const { active: thinking, unavailable } = thinkingToggle(directory, props)
 
       return React.createElement(
         'div',

@@ -62,6 +62,7 @@ function harness() {
     getElementById(id) { return document.head.children.find((node) => node.id === id) ?? null },
   }
   const media = { matches: false, addEventListener() {}, removeEventListener() {} }
+  const theme = { reads: 0, observers: new Set(), color: 'rgb(255, 255, 255)', fail: false }
   const window = {
     matchMedia: () => media,
     innerWidth: 640, innerHeight: 480,
@@ -161,13 +162,20 @@ function harness() {
     '    capture({ useIconMotion, THINK_TRACKS, GLOBE_TRACKS, useBodyTooltip, ChatToggles, Toggle, ThinkIcon, GlobeIcon });\n' + marker)
   runInNewContext(instrumented, {
     window, document, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
-    getComputedStyle: () => ({ backgroundColor: 'rgb(255, 255, 255)' }),
-    MutationObserver: class { observe() {} disconnect() {} },
+    getComputedStyle: () => {
+      theme.reads++
+      if (theme.fail) throw new Error('style unavailable')
+      return { backgroundColor: theme.color }
+    },
+    MutationObserver: class {
+      observe() { theme.observers.add(this) }
+      disconnect() { theme.observers.delete(this) }
+    },
     navigator: { language: 'zh-CN' },
     capture: (value) => { api = value },
   })
   return {
-    api, mount, clock, document, window, media, plugin,
+    api, mount, clock, document, window, media, plugin, theme,
     tips: () => document.body.children.filter((node) => node.className === 'chat-mode-tooltip'),
     listenerCount: () => [...listeners.values()].reduce((count, set) => count + set.size, 0),
   }
@@ -178,6 +186,7 @@ function store(initial) {
   const listeners = new Set()
   return {
     getSnapshot: () => snapshot,
+    get listenerCount() { return listeners.size },
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
     set(value) { snapshot = value; for (const listener of listeners) listener() },
   }
@@ -460,6 +469,72 @@ test('model and command updates still synchronize, while non-Chat presets render
   assert.equal(restored.children[1].props.active, true)
   assert.equal(h.document.head.children.length, 1, 'stylesheet is installed once')
   h.view.unmount()
+})
+
+test('inactive presets do not probe layout, touch storage, observe themes or subscribe to the model', () => {
+  const { h, session, receipt } = installedClient()
+  const { presetStore, directoryStore } = session.props
+  let reads = 0
+  let subscriptions = 0
+  const subscribe = session.props.subscribeWeb
+  session.props.subscribeWeb = (...args) => {
+    subscriptions++
+    const unsubscribe = subscribe(...args)
+    return () => { subscriptions--; unsubscribe() }
+  }
+  session.props.rememberedWeb = () => { reads++; return false }
+  presetStore.set('standard')
+  const view = h.mount(session.type, session.props)
+  assert.equal(view.value, null)
+  assert.equal(reads, 0)
+  assert.equal(subscriptions, 0)
+  assert.equal(h.theme.reads, 0)
+  assert.equal(h.document.head.children.length, 0)
+  assert.equal(h.theme.observers.size, 0)
+  assert.equal(directoryStore.listenerCount, 0)
+  receipt('a', 'web', webOn)
+  h.theme.color = 'rgb(20, 20, 20)'
+  presetStore.set('chat-mode')
+  const active = view.render()
+  assert.equal(active.props['data-theme'], 'dark')
+  assert.equal(active.children[1].props.active, true)
+  assert.equal(h.theme.reads, 1)
+  assert.equal(subscriptions, 1)
+  assert.equal(h.theme.observers.size, 1)
+  assert.equal(directoryStore.listenerCount, 1)
+  presetStore.set('ptc')
+  assert.equal(view.render(), null)
+  assert.equal(h.theme.observers.size, 0)
+  assert.equal(directoryStore.listenerCount, 0)
+  assert.equal(subscriptions, 0)
+  view.unmount()
+})
+
+test('the first frame after a preset switch already has the latest Search value', () => {
+  const { h, session, receipt } = installedClient()
+  const frames = []
+  const view = h.mount(() => {
+    const output = session.type(session.props)
+    if (output) frames.push(output.children[1].props.active)
+    return output
+  })
+  session.props.presetStore.set('standard')
+  view.render()
+  frames.length = 0
+  receipt('a', 'web', webOn)
+  session.props.presetStore.set('chat-mode')
+  view.render()
+  assert.equal(frames[0], true, 'a correction in a later frame would trigger a false toggle animation')
+  view.unmount()
+})
+
+test('a failed theme read never leaves a probe element under body', () => {
+  const { h, session } = installedClient()
+  h.theme.fail = true
+  const view = h.mount(session.type, session.props)
+  assert.equal(view.value.props['data-theme'], 'light')
+  assert.equal(h.document.body.children.length, 0)
+  view.unmount()
 })
 
 test('hover tooltip remains anchored across clicks and asynchronous rejection', async () => {

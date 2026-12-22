@@ -446,7 +446,7 @@ function codePoint(value) {
  * them through the attachment service itself — the model cannot name a path.
  *
  * @param {object} hooks
- * @param {(ref: AttachmentRef) => Promise<{ bytes?: Buffer, reason?: string }>} hooks.load
+ * @param {(ref: AttachmentRef, signal?: AbortSignal) => Promise<{ bytes?: Buffer, reason?: string }>} hooks.load
  * @param {(agent: any) => Map<string, AttachmentRef>} hooks.allowedOf
  * @returns {any} Tool definition accepted by `tools.register`.
  */
@@ -481,13 +481,18 @@ export function attachmentToolDefinition({ load, allowedOf }) {
     isConcurrencySafe: () => true,
     async execute(args, execution) {
       const agent = execution?.agent
+      const signal = execution?.signal
+      signal?.throwIfAborted()
       const allowed = allowedOf(agent)
       const id = typeof args?.attachment_id === 'string' ? args.attachment_id.trim() : ''
       const ref = allowed.get(id)
       if (ref === undefined) {
         throw new Error(`${ATTACHMENT_TOOL_NAME} can only read an attachment from the current user message; "${id}" is not one of them`)
       }
-      const loaded = await load(ref)
+      const loaded = await load(ref, signal)
+      signal?.throwIfAborted()
+      // A new turn creates a new allow list, even for an identical upload.
+      if (allowedOf(agent) !== allowed) throw new Error('Attachment is no longer part of the current user message')
       const text = describeAttachment(ref, loaded, { offset: args?.offset, limit: args?.limit })
       return { text }
     },
@@ -498,10 +503,11 @@ export function attachmentToolDefinition({ load, allowedOf }) {
  * Load attachment bytes through the host attachment service.
  *
  * @param {() => any} getService Resolves the `attachments` service on demand.
- * @returns {(ref: AttachmentRef) => Promise<{ bytes?: Buffer, reason?: string }>}
+ * @returns {(ref: AttachmentRef, signal?: AbortSignal) => Promise<{ bytes?: Buffer, reason?: string }>}
  */
 export function createAttachmentLoader(getService) {
-  return async (ref) => {
+  return async (ref, signal) => {
+    signal?.throwIfAborted()
     const tooLarge = () => ({ reason: `[The attachment "${ref.name}" is larger than ${MAX_FILE_BYTES} bytes and was not loaded. Suggest a smaller upload or Standard mode.]` })
     if (ref.bytes > MAX_FILE_BYTES) return tooLarge()
     let service
@@ -515,16 +521,22 @@ export function createAttachmentLoader(getService) {
     }
     try {
       const hostPath = service.fileHostPath({ attachmentId: ref.id, name: ref.name, bytes: ref.bytes })
+      signal?.throwIfAborted()
       if (typeof hostPath !== 'string' || hostPath.length === 0) return { reason: unavailableReason(ref) }
       const file = await open(hostPath, 'r')
       try {
+        signal?.throwIfAborted()
         // Check the stored copy too. Some hosts supply a zero or stale byte count.
         const { size } = await file.stat()
+        signal?.throwIfAborted()
         if (size > MAX_FILE_BYTES) return tooLarge()
         const bytes = Buffer.alloc(size)
         let offset = 0
         while (offset < size) {
-          const { bytesRead } = await file.read(bytes, offset, size - offset, null)
+          // Bound unnecessary I/O after cancellation even on a large upload.
+          const count = Math.min(size - offset, 1024 * 1024)
+          const { bytesRead } = await file.read(bytes, offset, count, null)
+          signal?.throwIfAborted()
           if (bytesRead === 0) return { reason: unavailableReason(ref) }
           offset += bytesRead
         }
@@ -533,6 +545,7 @@ export function createAttachmentLoader(getService) {
         await file.close()
       }
     } catch {
+      signal?.throwIfAborted()
       // Filesystem and store errors often contain absolute paths. The note is
       // included in the model input, so only refer to the uploaded filename.
       return { reason: unavailableReason(ref) }

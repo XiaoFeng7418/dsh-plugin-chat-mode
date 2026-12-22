@@ -22,7 +22,7 @@ after(() => {
  * Build a fake preset context that records what the plugin registers.
  *
  * @param {Record<string, unknown>} [config]
- * @param {{ setRoot?: (root: any) => void, traceFile?: string, presetNames?: string[], rejectPresetAllow?: boolean, rejectPresetBatch?: boolean, presetDefinitionsThrows?: boolean, presetGetAllOnly?: boolean, presetGetAllThrows?: boolean, presetGetAllNames?: string[], presetOwnNamesUnknown?: boolean }} [extra]
+ * @param {{ attachments?: { fileHostPath: () => string }, setRoot?: (root: any) => void, traceFile?: string, presetNames?: string[], rejectPresetAllow?: boolean, rejectPresetBatch?: boolean, presetDefinitionsThrows?: boolean, presetGetAllOnly?: boolean, presetGetAllThrows?: boolean, presetGetAllNames?: string[], presetOwnNamesUnknown?: boolean }} [extra]
  */
 function harness(config = {}, extra = {}) {
   /** @type {Array<any>} */
@@ -41,6 +41,7 @@ function harness(config = {}, extra = {}) {
   process.env.DSH_HOME = mkdtempSync(join(testRoot, 'home-'))
   const presetNames = extra.presetNames ?? []
   const ctx = {
+    get: key => key === 'attachments' ? extra.attachments : undefined,
     logger: { warn() {} },
     systemPrompt: {
       section(section) {
@@ -671,6 +672,68 @@ test('a 0.3 preset scope masks by deny because its own names are not inherited',
     presetOwnNamesUnknown: true,
   })
   assert.deepEqual(h.presetRestrictions, [{ deny: ['bash', 'read'] }])
+})
+
+test('a cancelled pre-step cannot restore an attachment or restriction after disposal', async () => {
+  const h = harness()
+  const { agent, activeRestrictions } = fakeAgent()
+  const controller = new AbortController()
+  const message = { role: 'user', content: [{ type: 'file', attachment: { attachmentId: 'old' } }] }
+  const decision = { kind: 'enter', messages: [message] }
+  h.listeners.get('agent/inbox/claimed')({ agent, turn: 1, message })
+  const pending = h.listeners.get('agent/pre-step')({ agent, signal: controller.signal }, async () => decision)
+  controller.abort()
+  h.listeners.get('agent/disposed')({ agent })
+  assert.equal(await pending, decision)
+  assert.equal(activeRestrictions.size, 0)
+  const tool = h.registeredTools.find(entry => entry.definition.name === 'read_attachment')
+  assert.equal(tool?.options.when({ agent }), false)
+})
+
+test('switching presets while awaiting the host cannot restore a mask or count non-Chat usage', async () => {
+  const h = harness()
+  const { agent, activeRestrictions } = fakeAgent({ reasoningEffort: 'off' })
+  const message = { role: 'user', content: [{ type: 'file', attachment: { attachmentId: 'a' } }] }
+  const decision = { kind: 'enter', messages: [message] }
+  const config = agent.model.current()
+  h.listeners.get('agent/inbox/claimed')({ agent, turn: 1, message })
+  const step = h.listeners.get('agent/pre-step')({ agent }, async () => decision)
+  const request = h.listeners.get('agent/request')({ agent }, async () => config)
+  h.listeners.get('agent-preset/selected')(agent.session.id, 'standard')
+  assert.equal(await step, decision)
+  assert.equal(activeRestrictions.size, 0)
+  assert.equal(await request, config)
+  h.listeners.get('session/event')(agent.session, { type: 'assistant/message', data: { usage: { inputTokens: 15 } } })
+  assert.match(h.run('chat', agent, 'savings').text, /还没有请求记录/u)
+})
+
+test('inlining skips a cancelled file read and never starts the next file', async () => {
+  const controller = new AbortController()
+  let reads = 0
+  const h = harness({}, { attachments: { fileHostPath() {
+    reads++
+    controller.abort(new Error('user cancelled'))
+    return join(testRoot, 'not-present')
+  } } })
+  const { agent } = fakeAgent()
+  const content = ['one', 'two'].map(attachmentId => ({ type: 'file', attachment: { attachmentId } }))
+  const decision = { kind: 'enter', messages: [{ role: 'user', content }] }
+  const result = await h.listeners.get('agent/pre-step')({ agent, signal: controller.signal }, async () => decision)
+  assert.equal(result, decision)
+  assert.equal(reads, 1)
+})
+
+test('a new claim while awaiting the host does not replace the earlier upload with a namesake', async () => {
+  const h = harness()
+  const { agent } = fakeAgent()
+  const file = name => ({ role: 'user', content: [{ type: 'file', attachment: { attachmentId: 'same', name } }] })
+  const message = file('older.txt')
+  const decision = { kind: 'enter', messages: [message] }
+  const claim = h.listeners.get('agent/inbox/claimed')
+  claim({ agent, turn: 1, message })
+  const step = h.listeners.get('agent/pre-step')({ agent }, async () => decision)
+  claim({ agent, turn: 2, message: file('new.txt') })
+  assert.equal(await step, decision)
 })
 
 test('a 0.3 preset scope with no selected root masks with an empty allow list', () => {

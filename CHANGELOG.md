@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.5]
+
+### Changed
+
+- When another preset is selected, the composer stops observing the theme,
+  model directory and Search state. Returning to Chat restores the current
+  selection without replaying the Search animation.
+
+### Fixed
+
+- Stop reading cancelled attachments between 1 MiB chunks and discard stale
+  pages, even if the next message uploads the same file again.
+- Prevent delayed hooks from restoring tool restrictions or counting usage
+  for another preset after switching away from Chat.
+
 ## [0.7.4]
 
 ### Fixed
@@ -405,6 +420,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Initial release: a `Chat` preset with no tool rows, a short tone prompt, no
   environment snapshot and a `temperature` of 1.
 
+[0.7.5]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.1...v0.7.2

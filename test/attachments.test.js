@@ -224,9 +224,10 @@ test('a request without file blocks is returned untouched', async () => {
 })
 
 test('the attachment tool refuses any id the current turn did not whitelist', async () => {
+  const allowed = new Map([['sha256:ok', { id: 'sha256:ok', name: 'ok.txt', bytes: 1 }]])
   const tool = attachmentToolDefinition({
     load: async () => ({ bytes: Buffer.from('x') }),
-    allowedOf: () => new Map([['sha256:ok', { id: 'sha256:ok', name: 'ok.txt', bytes: 1 }]]),
+    allowedOf: () => allowed,
   })
   assert.equal(tool.name, ATTACHMENT_TOOL_NAME)
   await assert.rejects(
@@ -235,6 +236,34 @@ test('the attachment tool refuses any id the current turn did not whitelist', as
   )
   const result = await tool.execute({ attachment_id: 'sha256:ok' }, { agent: {} })
   assert.match(result.text, /attachment_id="sha256:ok"/u)
+})
+
+test('an in-flight page cannot return after a new turn, even for the same file id', async () => {
+  const agent = {}
+  const block = { type: 'file', attachment: { attachmentId: 'same', name: 'a.txt', bytes: 1 } }
+  const claim = () => rememberClaimedMessage(agent, { role: 'user', content: [block] })
+  claim()
+  const tool = attachmentToolDefinition({ allowedOf: turnAttachments, load: async () => ({ bytes: Buffer.from('a') }) })
+  const pending = tool.execute({ attachment_id: 'same' }, { agent })
+  claim()
+  await assert.rejects(pending, /current user message/)
+  assert.match((await tool.execute({ attachment_id: 'same' }, { agent })).text, /a.txt/)
+})
+
+test('an aborted attachment read never starts or returns a stale page', async () => {
+  const agent = {}
+  rememberClaimedMessage(agent, { role: 'user', content: [{ type: 'file', attachment: { attachmentId: 'a' } }] })
+  const controller = new AbortController()
+  let loads = 0
+  const tool = attachmentToolDefinition({ allowedOf: turnAttachments, load: async () => {
+    loads++
+    controller.abort()
+    return { bytes: Buffer.from('x') }
+  } })
+  const run = () => tool.execute({ attachment_id: 'a' }, { agent, signal: controller.signal })
+  await assert.rejects(run(), { name: 'AbortError' })
+  await assert.rejects(run(), { name: 'AbortError' })
+  assert.equal(loads, 1)
 })
 
 test('paging through a long attachment reports the remaining range', async () => {
@@ -294,6 +323,21 @@ test('the loader reads the stored copy of the exact reference', async t => {
   const loaded = await load({ id: 'sha256:x', name: 'x.txt', bytes: 12 })
   assert.equal(loaded.bytes?.toString('utf8'), 'stored bytes')
   assert.deepEqual(seen, [{ attachmentId: 'sha256:x', name: 'x.txt', bytes: 12 }])
+})
+
+test('multi-chunk reads preserve the exact bytes and propagate cancellation after opening starts', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chat-mode-chunks-'))
+  const path = join(dir, 'stored')
+  const bytes = Buffer.from('x'.repeat(1024 * 1024 - 1) + '𠮷完')
+  writeFileSync(path, bytes)
+  t.after(() => { unlinkSync(path); rmdirSync(dir) })
+  const ref = { id: 'large', name: 'large.txt', bytes: bytes.length }
+  const load = createAttachmentLoader(() => ({ fileHostPath: () => path }))
+  const controller = new AbortController()
+  const pending = load(ref, controller.signal)
+  controller.abort(new Error('stop reading'))
+  await assert.rejects(pending, error => error === controller.signal.reason)
+  assert.deepEqual((await load(ref)).bytes, bytes)
 })
 
 test('an oversize upload is skipped without opening the attachment store', async () => {

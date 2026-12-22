@@ -120,6 +120,7 @@ Check `request/header` in the session log for the model, tools and controls, and
 The host loads `client.js` as a classic script. It registers with `window.__ModuleLoader__.load({ id, factory })` and reuses the host's React instance. A root loader row named `chat-mode-client` makes the client visible to the scanner. `clientOnly: true` skips agent initialization on that row.
 
 - **Placement.** The component mounts in `conversation.input.left` when the `agentPreset` projection is `chat-mode`. Anchoring the buttons next to attachments keeps them still when the model selector changes width. A session key isolates pending actions and animations across conversations.
+- **Preset switches.** Outside Chat, the composer watches only the preset. It stops measuring the theme and listening to model and Search updates. On return it restores the theme and Search state before paint without replaying a click. Late requests cannot reapply Chat restrictions or count another preset's usage.
 - **DeepThink.** `useSyncExternalStore` subscribes to the session model directory. The button reads `pending ?? current` and calls `directory.select()`. When a selection fails, the host clears `pending` and the previous level reappears.
 - **Search.** A click calls `remote.commands.execute(sessionId, line, [])`. The client saves a change only when `ok` is true and `value.result.kind` is `success`. Typed `/web` and `/chat` commands use positional `command/executed(sessionId, name, result)` events. Help and error messages do not change the selection. A late click response cannot overwrite a newer confirmation.
 - **Session switches.** Composers for the same session share pending Search changes, so remounts do not repeat a command. The in-memory cache keeps the last 256 confirmations, protecting active sessions and pending requests from eviction.
@@ -136,6 +137,8 @@ DSH's settings forms only cover volatile fields of active, uniquely addressable 
 ## Attachments and images
 
 `agent/pre-step` replaces file blocks on the current user message with readable text. `read_attachment` only accepts an `attachment_id` allowed for that message. It cannot take a filesystem path. The next text-only message clears the attachment list independently of web access or host tools.
+
+The loader checks for cancellation between reads of at most 1 MiB. Inline text and paged reads both recheck the current message's attachment list before returning. A new upload invalidates pending results even when its file ID is unchanged.
 
 | Kind | Handling |
 | --- | --- |

@@ -109,9 +109,9 @@ export function apply(ctx, config = {}) {
     }
   }
   const chatSessions = new Set()
-  const claimSeen = new WeakSet()
+  const claims = new WeakMap()
   const releaseAgent = agent => {
-    claimSeen.delete(agent)
+    claims.delete(agent)
     forgetTurnAttachments(agent)
     releaseMask(agent)
   }
@@ -242,18 +242,30 @@ export function apply(ctx, config = {}) {
   // captured from the inbox claim (the host resolves `when` before this hook);
   // engines without that event fall back to the request's last user message.
   ctx.on('agent/pre-step', async (payload, next) => {
-    const decision = await next()
-    if (decision?.kind !== 'enter') return decision
+    const signal = payload?.signal
     const agent = payload?.agent
-    const allowed = claimSeen.has(agent)
-      ? turnAttachments(agent)
-      : rememberTurnAttachments(agent, decision.messages)
+    const mask = agentMasks.get(agent)
+    const claim = claims.get(agent)
+    const decision = await next()
+    if (decision?.kind !== 'enter' || signal?.aborted) return decision
+    // Another hook may have yielded long enough for a preset switch or a
+    // new claim. Never reinstall a retired mask or use the next turn's files.
+    if (mask !== agentMasks.get(agent) || claim !== claims.get(agent)) return decision
+    const allowed = claim ?? rememberTurnAttachments(agent, decision.messages)
     replaceMask(agent)
+    if (!allowed.size) return decision
     // Leave history unchanged, even when the user uploads the same file again.
+    const stale = () => signal?.aborted || (agent && turnAttachments(agent) !== allowed)
     const messages = await projectAttachments(decision.messages, allowed, async (ref) => {
-      const loaded = await loadAttachment(ref)
-      return describeAttachment(ref, loaded)
+      if (stale()) return ''
+      const loaded = await loadAttachment(ref, signal)
+      return stale() ? '' : describeAttachment(ref, loaded)
+    }).catch(error => {
+      // The host checks its signal immediately after the waterfall returns.
+      if (signal?.aborted && error === signal.reason) return decision.messages
+      throw error
     })
+    if (stale()) return decision
     if (messages !== decision.messages) {
       trace?.({ via: 'attachments:project', sessionId: agent?.session?.id ?? null, files: allowed.size })
     }
@@ -264,8 +276,7 @@ export function apply(ctx, config = {}) {
   // its model selection, so the thinking default reaches the very first request
   // on runtimes that dispatch it. An explicit /think auto is a choice too.
   ctx.on('agent/inbox/claimed', (payload) => {
-    claimSeen.add(payload?.agent)
-    rememberClaimedMessage(payload?.agent, payload?.message)
+    claims.set(payload.agent, rememberClaimedMessage(payload.agent, payload.message))
     replaceMask(payload?.agent)
     if (options.defaultThinking === 'off' && !stateFor(payload.agent).thinkingSelected) {
       defaultToNonThinking(payload.agent, payload.turn, warn, trace)
@@ -273,8 +284,10 @@ export function apply(ctx, config = {}) {
   })
 
   ctx.on('agent/request', async (payload, next) => {
-    const resolved = await next()
     const agent = payload?.agent
+    const mask = agentMasks.get(agent)
+    const resolved = await next()
+    if (payload?.signal?.aborted || mask !== agentMasks.get(agent)) return resolved
     if (agent?.session?.id) chatSessions.add(agent.session.id)
     const state = agent === undefined ? undefined : stateFor(agent)
     const temperature = state === undefined ? null : resolveTemperature(state, options)

@@ -120,6 +120,7 @@ DSH 0.3 自带一个「聊天模式」：`packages/bundle/web-app/presets/chat.p
 宿主以普通脚本加载 `client.js`。脚本通过 `window.__ModuleLoader__.load({ id, factory })` 注册，从宿主取用 React。客户端扫描器只读取已激活的 Loader 行，因此补丁提供根级 `chat-mode-client` 行。`clientOnly: true` 让服务端跳过该行的智能体初始化。
 
 - **布局**：组件挂载到 `conversation.input.left`，只有 `agentPreset` 投影为 `chat-mode` 时才渲染。按钮靠近附件入口，不随右侧模型档位的文字宽度移动。切换会话会重建组件，避免继承上个会话的动画和请求状态。
+- **切换预设**：离开 Chat 后，输入框只监听预设切换，不再测量主题或订阅模型目录和搜索开关。切回时在首次绘制前恢复主题和搜索状态，不会把恢复状态当作一次点击。已离开 Chat 的请求不会重新挂载工具限制或计入用量。
 - **深度思考**：通过 `useSyncExternalStore` 订阅当前会话的模型目录，读取 `pending ?? current`。点击调用 `directory.select()`，选档失败后宿主清除 `pending`，按钮回到原档位。
 - **智能搜索**：按钮调用 `remote.commands.execute(sessionId, line, [])`。只有 `ok` 为真且 `value.result.kind` 为 `success` 才保存新状态。手动输入命令时，按 `command/executed(sessionId, name, result)` 的位置参数读取 `/web` 和 `/chat` 状态回执，忽略帮助和错误文本。较早的点击回执不会覆盖后来已确认的状态。
 - **切换会话**：同一会话的多个输入框共享待确认的搜索开关，输入框重建不会重复发送命令。内存保留最近 256 个确认结果，活跃或等待中的会话不被淘汰。
@@ -136,6 +137,8 @@ DSH 的 settings 表单只覆盖「active、可唯一寻址的 profile entry」�
 ## 附件与图片
 
 `agent/pre-step` 将当前用户消息中的文件块转换为可读文本。`read_attachment` 只接受该消息里允许的 `attachment_id`，不接收本地路径。下一条纯文本消息会清除附件列表，不影响独立的联网开关或宿主工具。
+
+读取时每块最多 1 MiB，块间检查取消信号。内联和分页返回前都会再次核对当前消息的附件列表；即使下一条消息上传同一个文件，也不会沿用旧请求的读取结果。
 
 | 类型 | 处理方式 |
 | --- | --- |
