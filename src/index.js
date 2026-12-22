@@ -78,13 +78,15 @@ export function apply(ctx, config = {}) {
 
   // Blank-session preset changes reuse the Agent scope. Own each mask so it
   // can be replaced (restrictions intersect) and removed when leaving Chat.
-  /** @type {Map<any, { dispose: () => void, web?: boolean, files?: boolean }>} */
+  /** @type {Map<any, { dispose?: () => void, web?: boolean, files?: boolean }>} */
   const agentMasks = new Map()
   const releaseMask = (/** @type {any} */ agent) => {
-    agentMasks.get(agent)?.dispose()
+    const mask = agentMasks.get(agent)
     agentMasks.delete(agent)
+    mask?.dispose?.()
   }
   const replaceMask = (/** @type {any} */ agent) => {
+    if (!agent) return
     const web = stateFor(agent).web
     const files = turnAttachments(agent).size > 0
     const previous = agentMasks.get(agent)
@@ -92,6 +94,9 @@ export function apply(ctx, config = {}) {
     // which may have enumerated a partial tool set during startup.
     if (previous?.web === web && previous.files === files) return
     releaseMask(agent)
+    // Retire claimed files on unload even if restrict() isn't ready yet.
+    // No cached flags means the next step retries the restriction.
+    agentMasks.set(agent, {})
     const allow = web ? [...CHAT_TOOL_NAMES] : []
     if (files) allow.push(ATTACHMENT_TOOL_NAME)
     try {
@@ -104,27 +109,31 @@ export function apply(ctx, config = {}) {
     }
   }
   const chatSessions = new Set()
+  const claimSeen = new WeakSet()
+  const releaseAgent = agent => {
+    claimSeen.delete(agent)
+    forgetTurnAttachments(agent)
+    releaseMask(agent)
+  }
+  const releaseSession = sessionId => {
+    chatSessions.delete(sessionId)
+    for (const agent of agentMasks.keys()) {
+      if (agent?.session?.id === sessionId) releaseAgent(agent)
+    }
+  }
   ctx.effect(() => () => {
-    for (const agent of agentMasks.keys()) releaseMask(agent)
+    for (const agent of agentMasks.keys()) releaseAgent(agent)
     chatSessions.clear()
   }, 'chat-mode.agent-masks')
   ctx.on('agent-preset/selected', (sessionId, preset) => {
-    if (preset === CHAT_PRESET_ID) return
-    chatSessions.delete(sessionId)
-    for (const agent of agentMasks.keys()) {
-      if (agent?.session?.id === sessionId) {
-        forgetTurnAttachments(agent)
-        releaseMask(agent)
-      }
-    }
+    if (preset !== CHAT_PRESET_ID) releaseSession(sessionId)
   })
   ctx.on('agent/disposed', ({ agent }) => {
     chatSessions.delete(agent?.session?.id)
-    forgetTurnAttachments(agent)
-    releaseMask(agent)
+    releaseAgent(agent)
   })
   ctx.on('session/disposed', (session) => {
-    chatSessions.delete(session.id)
+    releaseSession(session.id)
     forgetSession(session.id)
   })
 
@@ -232,7 +241,6 @@ export function apply(ctx, config = {}) {
   // The same step is where uploads are projected. The allow list was already
   // captured from the inbox claim (the host resolves `when` before this hook);
   // engines without that event fall back to the request's last user message.
-  const claimSeen = new WeakSet()
   ctx.on('agent/pre-step', async (payload, next) => {
     const decision = await next()
     if (decision?.kind !== 'enter') return decision

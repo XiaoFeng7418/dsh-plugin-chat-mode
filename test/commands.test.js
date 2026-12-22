@@ -39,8 +39,8 @@ test('parseTemperature rejects an empty argument instead of silently using zero'
   assert.match(parseTemperature('   ', warn).error ?? '', /用法/u)
 })
 
-test('parseTone trims the custom text and collapses inner whitespace', () => {
-  assert.deepEqual(parseTone('custom  be  exact '), { tone: 'custom', customPrompt: 'be exact' })
+test('parseTone keeps line breaks and indentation inside a custom prompt', () => {
+  assert.deepEqual(parseTone('custom  A  B\n  - C '), { tone: 'custom', customPrompt: 'A  B\n  - C' })
 })
 
 test('the /chat command names the isolated search channel in user terms', () => {
@@ -185,6 +185,50 @@ test('/think switches the recorded level and selects the adapter effort', async 
   assert.equal(state.thinking, 'auto')
   assert.deepEqual(selections.at(-1), { provider: 'deepseek-account', model: 'deepseek-flash' })
   assert.match(auto, /适配器默认/u)
+})
+
+test('only the newest /think validation may commit, even if its choice is unchanged', async () => {
+  for (const newestFirst of [true, false]) {
+    const commands = new Map()
+    const finish = new Map()
+    const ctx = {
+      commands: { register: def => commands.set(def.name, def) },
+      llm: { resolveCallConfig: selection => new Promise(resolve => finish.set(selection.reasoningEffort, resolve)) },
+    }
+    /** @type {import('../src/session.js').ChatSessionState} */
+    const state = { tone: 'web-tone', customPrompt: '', temperature: 'auto', thinking: 'off', web: false }
+    const selected = { provider: 'deepseek-account', model: 'flash', reasoningEffort: 'off' }
+    const agent = { model: { current: () => ({ ...selected }), select: value => Object.assign(selected, value) } }
+    registerChatCommands(ctx, { options: DEFAULTS, warn, savePath: 'unused', stateOf: () => state })
+    const run = rawInput => commands.get('think').handler({ agent, rawInput })
+    const older = run('high')
+    const newer = run('off')
+    for (const choice of newestFirst ? ['off', 'high'] : ['high', 'off']) finish.get(choice)()
+    assert.equal((await older).kind, 'error')
+    assert.equal((await newer).kind, 'success')
+    assert.equal(selected.reasoningEffort, 'off')
+  }
+})
+
+test('an aborted /think never changes the current selection, with or without host validation', async () => {
+  for (const validate of [false, true]) {
+    const commands = new Map()
+    const controller = new AbortController()
+    /** @type {import('../src/session.js').ChatSessionState} */
+    const state = { tone: 'web-tone', customPrompt: '', temperature: 'auto', thinking: 'off', web: false }
+    const ctx = {
+      commands: { register: def => commands.set(def.name, def) },
+      llm: validate ? { resolveCallConfig: async () => controller.abort() } : undefined,
+    }
+    let changed = false
+    const agent = { model: { current: () => ({ provider: 'deepseek', model: 'flash' }), select: () => { changed = true } } }
+    registerChatCommands(ctx, { options: DEFAULTS, warn, savePath: 'unused', stateOf: () => state })
+    if (!validate) controller.abort()
+    const result = await commands.get('think').handler({ agent, rawInput: 'on', signal: controller.signal })
+    assert.equal(result.kind, 'error')
+    assert.equal(changed, false)
+    assert.equal(state.thinking, 'off')
+  }
 })
 
 test('/think validates like the rc.2 model seat without pinning defaults or overwriting a newer choice', async () => {

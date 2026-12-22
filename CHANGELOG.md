@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.4]
+
+### Fixed
+
+- Respect the last pending `/think` choice and cancellation. Report invalid
+  command arguments and failed saves as errors. Clarify temperature receipts.
+- Preserve multiline custom prompts and omit raw `/tone` input from the
+  command log on hosts that support `recordInput`.
+- Load UTF-8 BOM settings, expand home-relative trace paths, save via a
+  same-directory temporary file and back up malformed settings before replacement.
+- Release attachment access along with tool restrictions on session disposal
+  and plugin unload, even when the tool service was unavailable at startup.
+
 ## [0.7.3]
 
 ### Added
@@ -392,6 +405,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Initial release: a `Chat` preset with no tool rows, a short tone prompt, no
   environment snapshot and a `temperature` of 1.
 
+[0.7.4]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.0...v0.7.1

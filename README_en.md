@@ -18,10 +18,10 @@
 
 **Compatibility:** DSH `>=0.2.2-rc.1 <0.4.0-0`, verified on the `0.3.0-rc.4` runtime bundled with Desktop. The marketplace reads this range from the plugin manifest.
 
-In the desktop app, open **Plugins → Add plugin** and paste the address for [v0.7.3](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.3).
+In the desktop app, open **Plugins → Add plugin** and paste the address for [v0.7.4](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.4).
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.3
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.4
 ```
 
 Quit DSH completely, including the system tray, and reopen it. Start a conversation and select **Chat Mode (lightweight+)**. Look for two buttons on the left of the composer. A browser refresh alone may keep the old client bundle.
@@ -35,10 +35,10 @@ Choose one command. Replace `desktop` with your profile name if needed.
 
 ```sh
 # Pin the release
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.3
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.4
 
 # Install the release archive
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.3/dsh-plugin-chat-mode-0.7.3.tgz
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.4/dsh-plugin-chat-mode-0.7.4.tgz
 
 # Install from the default branch
 dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode
@@ -80,7 +80,7 @@ Type these commands into the composer. DSH handles them locally without calling 
 | `/think low`, `/think high`, `/think max`, `/think auto` | Choose a supported level. `auto` restores the adapter default, even on the first turn |
 | `/web on`, `/web off` | Toggle Search |
 | `/tone web`, `/tone empty`, `/tone concise`, `/tone creative` | Choose conversational, no system prompt, direct answers or brainstorming |
-| `/tone custom <text>` | Supply a custom prompt |
+| `/tone custom <text>` | Supply a custom prompt, preserving internal line breaks and indentation |
 | `/temp auto`, `/temp off`, `/temp 0.9` | Follow the tone, omit temperature or set a value from `0` to `1.5`. Temperature is sent only when thinking is known to be off |
 | `/chat savings` | Estimate input savings against the Standard baseline using final usage for each assistant step in this session |
 | `/chat save` | Save tone, custom prompt, web access and any explicit temperature setting. Thinking level stays with the session |
@@ -105,6 +105,8 @@ This earlier measurement depends on plugins, history, attachments and search. `/
 ## Configuration and development
 
 Use `/chat save` for common settings. You can also edit `~/.dsh/chat-mode.json` (or `$DSH_HOME/chat-mode.json` if set) and restart DSH to load new defaults.
+
+UTF-8 files with a BOM are supported. If the file cannot be parsed, saving first creates a `.bak` copy beside it. If the backup fails, the original is left intact.
 
 ```json
 {

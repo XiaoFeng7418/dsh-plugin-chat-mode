@@ -63,7 +63,7 @@ DSH 0.3 ships its own chat mode: `packages/bundle/web-app/presets/chat.patch.yml
 
 Levels depend on the selected provider and model. When switching from `off`, the button prefers `high`, then the model’s default thinking level, then the first non-`off` level. Switching requires support for both `off` and a thinking level.
 
-`/think on` explicitly requests `high`. When the host provides `resolveCallConfig`, `/think` validates the choice before calling `agent.model.select()`. Unsupported levels leave the previous selection intact. `/think auto` clears the explicit level and honours the adapter default even on the first turn.
+`/think on` explicitly requests `high`. When the host provides `resolveCallConfig`, `/think` validates the choice before calling `agent.model.select()`. Only the newest validation in a session can commit. Cancellation, model changes and unsupported levels leave the current selection intact. `/think auto` clears the explicit level and honours the adapter default even on the first turn.
 
 A request may carry `temperature` when its resolved effort is `off`, or when effort is `auto` or unset and the matching provider and model explicitly report no thinking support. All other cases and `/temp off` strip any existing temperature. `/temp auto` and tone changes update the plugin’s previous value while preserving a different value from another source.
 
@@ -92,7 +92,15 @@ Search runs up to 10 distinct queries in order and keeps up to 10 unique sources
 | `defaultThinking` | `off` / `follow-ui` | `off` | Turn thinking off on the first DeepSeek turn if no choice was made. `follow-ui` keeps the host selection |
 | `traceFile` | path or `null` | `null` | Opt-in diagnostics, see below |
 
+### Saving and recovery
+
+- Use a UTF-8 JSON object, with or without a BOM. `/chat save` preserves unrelated keys and replaces the target via a temporary file in the same directory. Unparseable files are backed up as `chat-mode.json.<unique-id>.bak` first. Read, backup or write failures return an error. To recover, review and fix the backup, replace the settings file and restart DSH.
+- On rc.4, `/tone` omits its arguments from `command/run`. A custom prompt is still sent to the model as a system prompt, may appear in host session records and is written to local settings by `/chat save`.
+- Switching presets, disposing of an agent or session, or unloading the plugin clears its attachment list and tool restrictions.
+
 ### `traceFile` diagnostics
+
+Paths beginning with `~/` or `~\` expand to the user's home directory. Other relative paths stay relative.
 
 ```json
 { "traceFile": "~/.dsh/chat-mode-trace.jsonl" }

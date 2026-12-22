@@ -18,10 +18,10 @@
 
 **适配版本**：DSH `>=0.2.2-rc.1 <0.4.0-0`，已在桌面端自带的 `0.3.0-rc.4` 运行时验证。市集从插件清单读取此范围。
 
-在桌面端打开 **插件 → 添加插件**，粘贴下面的地址安装 [v0.7.3](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.3)。
+在桌面端打开 **插件 → 添加插件**，粘贴下面的地址安装 [v0.7.4](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.4)。
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.3
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.4
 ```
 
 完全退出 DSH（包括系统托盘）并重新打开。新建会话，选择 **Chat Mode（轻量增强）**。输入框左侧出现两个开关就可以使用了。只刷新网页可能仍会加载缓存的旧版按钮。
@@ -35,10 +35,10 @@ github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.3
 
 ```sh
 # 固定版本
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.3
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.4
 
 # 直接安装发行包
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.3/dsh-plugin-chat-mode-0.7.3.tgz
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.4/dsh-plugin-chat-mode-0.7.4.tgz
 
 # 使用默认分支的源码
 dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode
@@ -80,7 +80,7 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-plugin-chat-mode
 | `/think low`、`/think high`、`/think max`、`/think auto` | 选择模型支持的档位。`auto` 恢复适配器默认值，首轮也生效 |
 | `/web on`、`/web off` | 开关智能搜索 |
 | `/tone web`、`/tone empty`、`/tone concise`、`/tone creative` | 自然对话、清空系统提示、简洁直答、创意发散 |
-| `/tone custom <文案>` | 使用自己的提示词 |
+| `/tone custom <文案>` | 使用自己的提示词，保留正文中的换行和缩进 |
 | `/temp auto`、`/temp off`、`/temp 0.9` | 跟随语气、停发温度或指定 `0` 到 `1.5` 的数值。仅在确认本次请求不思考时发送 |
 | `/chat savings` | 按本会话每步助手回复的最终用量，估算相对 Standard 基线节省的输入量 |
 | `/chat save` | 保存语气、自定义提示词、联网开关和明确指定的温度设置，不保存思考档位 |
@@ -105,6 +105,8 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-plugin-chat-mode
 ## 配置与开发
 
 通常用 `/chat save` 就够了。也可以编辑 `~/.dsh/chat-mode.json`（设置了 `DSH_HOME` 时为 `$DSH_HOME/chat-mode.json`），重启后使用新默认值。
+
+支持带 BOM 的 UTF-8 文件。若原配置无法解析，保存时会先在同一目录留下 `.bak` 备份。备份失败则不覆盖原文件。
 
 ```json
 {

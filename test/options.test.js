@@ -7,8 +7,8 @@
  */
 
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
@@ -198,6 +198,25 @@ test('an unknown web search provider is rejected with a warning', () => {
   })
 })
 
+test('Windows BOM files load and retain unrelated keys on save', () => {
+  withHome((home, env) => {
+    const file = configFilePath(env)
+    writeFileSync(file, '\uFEFF{"webSearch":true,"keepMe":12}')
+    assert.equal(loadOptions(undefined, { env }).webSearch, true)
+    assert.equal(saveConfigFile(file, { temperature: 0.6 }, assert.fail), true)
+    assert.deepEqual(readConfigFile(file, assert.fail), { webSearch: true, keepMe: 12, temperature: 0.6 })
+    assert.deepEqual(readdirSync(home), ['chat-mode.json'])
+  })
+})
+
+test('the documented trace file path expands the home prefix', () => {
+  withHome((home, env) => {
+    const options = loadOptions({ traceFile: '~/.dsh/chat-mode-trace.jsonl' }, { env })
+    assert.equal(options.traceFile, join(homedir(), '.dsh', 'chat-mode-trace.jsonl'))
+    assert.equal(loadOptions({ traceFile: 'relative.jsonl' }, { env }).traceFile, 'relative.jsonl')
+  })
+})
+
 test('saveConfigFile merges the patch and keeps unrelated keys', () => {
   withHome((home, env) => {
     const file = configFilePath(env)
@@ -213,7 +232,7 @@ test('saveConfigFile merges the patch and keeps unrelated keys', () => {
   })
 })
 
-test('saveConfigFile replaces a corrupt file instead of failing', () => {
+test('saveConfigFile keeps a recoverable copy before replacing a corrupt file', () => {
   withHome((home, env) => {
     const file = configFilePath(env)
     writeFileSync(file, '{ broken')
@@ -222,6 +241,38 @@ test('saveConfigFile replaces a corrupt file instead of failing', () => {
     const saved = JSON.parse(readFileSync(file, 'utf8'))
     assert.equal(saved.promptMode, 'concise')
     assert.match(warnings[0], /not valid JSON/)
+    const backups = readdirSync(home).filter(name => name.endsWith('.bak'))
+    assert.equal(backups.length, 1)
+    assert.equal(readFileSync(join(home, backups[0]), 'utf8'), '{ broken')
+  })
+})
+
+test('invalid UTF-8 inside JSON is backed up byte for byte, never silently normalized', () => {
+  withHome((home, env) => {
+    const file = configFilePath(env)
+    const bytes = Buffer.from('{"customPrompt":"\xff"}', 'latin1')
+    writeFileSync(file, bytes)
+    assert.deepEqual(readConfigFile(file, () => {}), {})
+    assert.equal(saveConfigFile(file, { promptMode: 'empty' }, () => {}), true)
+    const [backup] = readdirSync(home).filter(name => name.endsWith('.bak'))
+    assert.deepEqual(readFileSync(join(home, backup)), bytes)
+  })
+})
+
+test('saving through a file symlink updates its target, not the link', t => {
+  withHome((home, env) => {
+    const file = configFilePath(env)
+    const target = join(home, 'shared.json')
+    writeFileSync(target, '{"keep":42}')
+    try { symlinkSync(target, file, 'file') } catch (error) {
+      if (process.platform === 'win32' && /** @type {NodeJS.ErrnoException} */ (error).code === 'EPERM') {
+        return t.skip('File symlinks require Windows Developer Mode or privileges')
+      }
+      throw error
+    }
+    assert.equal(saveConfigFile(file, { webSearch: true }, assert.fail), true)
+    assert.ok(lstatSync(file).isSymbolicLink())
+    assert.deepEqual(readConfigFile(target, assert.fail), { keep: 42, webSearch: true })
   })
 })
 

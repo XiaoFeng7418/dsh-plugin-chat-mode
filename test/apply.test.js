@@ -1,14 +1,22 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import { apply } from '../src/index.js'
 import { webToolDefinitions } from '../src/webtools.js'
 import { CONCISE_PROMPT, CREATIVE_PROMPT, WEB_TONE_PROMPT, localDate } from '../src/prompts.js'
 
 /** The tone prompt as the plugin renders it: date prefix plus the body. */
 const dated = body => `今天是${localDate()}。${body}`
+
+const previousHome = process.env.DSH_HOME
+const testRoot = mkdtempSync(join(tmpdir(), 'chat-mode-apply-'))
+after(() => {
+  if (previousHome === undefined) delete process.env.DSH_HOME
+  else process.env.DSH_HOME = previousHome
+  rmSync(testRoot, { recursive: true, force: true })
+})
 
 /**
  * Build a fake preset context that records what the plugin registers.
@@ -30,7 +38,7 @@ function harness(config = {}, extra = {}) {
   /** @type {Array<() => void>} */
   const cleanups = []
   let suppressed = 0
-  process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'chat-mode-home-'))
+  process.env.DSH_HOME = mkdtempSync(join(testRoot, 'home-'))
   const presetNames = extra.presetNames ?? []
   const ctx = {
     logger: { warn() {} },
@@ -433,6 +441,28 @@ test('/chat savings uses the final message even if its stream contains multiple 
   assert.match(savings.text, /省下约 600/u)
 })
 
+test('failed saves and invalid command arguments return errors, not success receipts', () => {
+  const h = harness()
+  const { agent } = fakeAgent()
+  mkdirSync(join(process.env.DSH_HOME ?? '', 'chat-mode.json'))
+  for (const [name, raw] of [['chat', 'save'], ['chat', 'typo'], ['web', 'maybe'], ['temp', 'hot'], ['tone', 'custom'], ['tone', 'creative extra']]) {
+    assert.equal(h.run(name, agent, raw).kind, 'error', name + ' ' + raw)
+  }
+})
+
+test('/temp explains that a numeric choice is not sent on a thinking turn', () => {
+  const h = harness()
+  const { agent } = fakeAgent({ reasoningEffort: 'high' })
+  assert.match(h.run('temp', agent, '0.4').text, /思考关闭/u)
+})
+
+test('/think off does not promise to send a disabled temperature', async () => {
+  const h = harness()
+  const { agent } = fakeAgent()
+  h.run('temp', agent, 'off')
+  assert.match((await h.run('think', agent, 'off')).text, /不发送 temperature/u)
+})
+
 test('/chat save writes the current session into the user override file', () => {
   const h = harness()
   const agent = fakeAgent().agent
@@ -449,7 +479,7 @@ test('/chat save writes the current session into the user override file', () => 
 })
 
 test('a trace file records the mount mask, the usage and the request', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'chat-mode-'))
+  const dir = mkdtempSync(join(testRoot, 'trace-'))
   const file = join(dir, 'trace.jsonl')
   const h = harness({}, { traceFile: file, presetNames: ['bash'] })
   const claimed = fakeAgent()
@@ -594,6 +624,35 @@ test('agent disposal and plugin unload release owned masks', () => {
   assert.equal(b.activeRestrictions.size, 0)
 })
 
+test('session disposal and plugin unload also retire the last attachment and restrictions', () => {
+  for (const event of ['session/disposed', 'unload', 'unavailable tools']) {
+    const h = harness()
+    const { agent, activeRestrictions } = fakeAgent({ definitionsThrows: event === 'unavailable tools' })
+    const message = { role: 'user', content: [{ type: 'file', attachment: { attachmentId: 'old' } }] }
+    h.listeners.get('agent/inbox/claimed')({ agent, turn: 1, message })
+    const tool = h.registeredTools.find(entry => entry.definition.name === 'read_attachment')
+    assert.ok(tool?.options.when({ agent }))
+    if (event === 'unload') h.dispose()
+    else h.listeners.get('session/disposed')(agent.session)
+    assert.equal(activeRestrictions.size, 0)
+    assert.equal(tool?.options.when({ agent }), false)
+  }
+})
+
+test('/tone keeps custom text out of command history and preserves it when saved', () => {
+  const h = harness()
+  const { agent } = fakeAgent()
+  assert.equal(h.commands.find(item => item.name === 'tone').recordInput, false)
+  const prompt = 'Format:\n  - A  B\n  - C'
+  const result = h.run('tone', agent, 'custom ' + prompt)
+  assert.equal(result.kind, 'success')
+  assert.ok(!result.text.includes(prompt))
+  assert.equal(sectionText(h.sections, agent), prompt)
+  assert.equal(h.run('chat', agent, 'save').kind, 'success')
+  const file = join(process.env.DSH_HOME ?? '', 'chat-mode.json')
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).customPrompt, prompt)
+})
+
 test('returning to Chat rebuilds the mask on the next step', async () => {
   const h = harness()
   const a = fakeAgent({ sessionId: 'round-trip' })
@@ -696,7 +755,7 @@ test('/chat follows the model seat after a previous /think command', async () =>
 })
 
 test('a null model selection is safe even when tracing a dropped header temperature', async () => {
-  const file = join(mkdtempSync(join(tmpdir(), 'chat-mode-log-')), 'request.jsonl')
+  const file = join(mkdtempSync(join(testRoot, 'log-')), 'request.jsonl')
   const h = harness({}, { traceFile: file })
   const agent = { ...fakeAgent().agent, model: { current: () => null } }
   const request = h.listeners.get('agent/request')

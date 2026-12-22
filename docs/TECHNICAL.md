@@ -63,7 +63,7 @@ DSH 0.3 自带一个「聊天模式」：`packages/bundle/web-app/presets/chat.p
 
 可选档位取决于当前提供商和模型。按钮从 `off` 开启时优先选 `high`，其次选模型默认的思考档位，再选第一个非 `off` 档。模型必须同时支持关闭和开启思考才能切换。
 
-`/think on` 明确请求 `high`。`/think` 在宿主提供 `resolveCallConfig` 时先校验，再调用 `agent.model.select()`。不支持的档位不会覆盖原选择。`/think auto` 清除指定档位，首轮也沿用适配器默认值。
+`/think on` 明确请求 `high`。`/think` 在宿主提供 `resolveCallConfig` 时先校验，再调用 `agent.model.select()`。连续执行时只接受该会话最后一次校验；取消、切换模型或不支持的档位都不会覆盖原选择。`/think auto` 清除指定档位，首轮也沿用适配器默认值。
 
 仅当本次请求的档位为 `off`，或档位为 `auto`／未指定且同一路由的模型明确不支持思考时，才允许发送 `temperature`。其他情况和 `/temp off` 都会移除已有温度。`/temp auto` 和切换语气会更新插件上次写入的值，保留其他来源设置的不同值。
 
@@ -92,7 +92,15 @@ DSH 0.3 自带一个「聊天模式」：`packages/bundle/web-app/presets/chat.p
 | `defaultThinking` | `off` / `follow-ui` | `off` | DeepSeek 首轮未选档时关闭思考，`follow-ui` 保留宿主选择 |
 | `traceFile` | 路径或 `null` | `null` | 可选诊断输出，见下 |
 
+### 保存与恢复
+
+- 使用 UTF-8 JSON 对象，允许带 BOM。`/chat save` 合并未管理的字段，写入同目录临时文件后替换目标。原文件无法解析时先保留一份 `chat-mode.json.<随机标识>.bak`；读取、备份或写入失败会返回错误。恢复时先检查并修正备份内容，再替换配置文件、重启 DSH。
+- 在 rc.4 上，`/tone` 不再把原始参数重复写入 `command/run`。自定义提示词仍会作为系统提示发送给模型，可能出现在宿主会话记录中；执行 `/chat save` 时也会写入本地配置。
+- 切换预设、销毁智能体或会话、卸载插件时清理当前附件列表和工具限制。
+
 ### `traceFile` 诊断
+
+路径以 `~/` 或 `~\` 开头时展开为用户主目录，其他相对路径不变。
 
 ```json
 { "traceFile": "~/.dsh/chat-mode-trace.jsonl" }
