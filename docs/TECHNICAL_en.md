@@ -150,6 +150,8 @@ The loader checks for cancellation between reads of at most 1 MiB. Inline text a
 
 Text supports UTF-8 and BOM-marked UTF-16 (LE or BE). Offsets are zero-based UTF-16 units. Page boundaries adjust to keep surrogate pairs together. Use the exact `offset` from the previous page; the final page has no continuation hint. The 8 MiB DOCX limit also applies to uncompressed document parts. Oversized parts are not returned as partial documents.
 
+DOCX extraction reads only the main document. For common tracked edits, it keeps inserted and moved-to text and skips deleted and moved-from runs. It reads stored field results without copying or evaluating field instructions. Rows use line breaks and columns use tabs. This is plain text extraction, not a Word renderer or a redaction tool.
+
 Extracted text can appear in the conversation bubble and be available for follow-up questions. The plugin leaves prior messages unchanged.
 
 ## Known limits

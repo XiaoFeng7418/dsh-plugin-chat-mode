@@ -140,6 +140,54 @@ test('DOCX text keeps paragraphs, tabs and entities readable', () => {
   assert.doesNotMatch(text, /<w:/u)
 })
 
+test('DOCX keeps inserted text and field results, not deletions, moved originals or field codes', () => {
+  const xml = `<w:document><w:body><w:p>
+    <w:del><w:r><w:delText>1000</w:delText></w:r></w:del>
+    <w:ins><w:r><w:t>900</w:t></w:r></w:ins>
+    <w:moveFrom><w:r><w:t>元</w:t></w:r></w:moveFrom>
+    <w:moveTo><w:r><w:t>元</w:t></w:r></w:moveTo>
+    <w:r><w:instrText> HYPERLINK &quot;private&quot; </w:instrText></w:r>
+    <w:r><w:t>详情</w:t></w:r>
+  </w:p></w:body></w:document>`
+  for (const deflate of [true, false]) {
+    assert.equal(readDocxText(zipWith('word/document.xml', xml, { deflate })), '900元详情')
+  }
+})
+
+test('DOCX tables preserve rows, empty cells, tabs, and paragraphs within a cell', () => {
+  const cell = (...lines) => '<w:tc>' + lines.map(value => '<w:p><w:r><w:t>' + value + '</w:t></w:r></w:p>').join('') + '</w:tc>'
+  const table = '<w:tbl><w:tr>' + cell('日期') + cell('项目') + cell('金额') + '</w:tr>'
+    + '<w:tr><w:tc><w:p/></w:tc>' + cell('第一行', '第二行') + cell('900') + '</w:tr>'
+    + '<w:tr><w:tc/>' + cell('总计') + cell('900') + '</w:tr></w:tbl>'
+  assert.equal(docxXmlToText(table), '日期\t项目\t金额\n\t第一行\n第二行\t900\n\t总计\t900')
+})
+
+test('DOCX preserves the exact table delimiters across the inline page boundary', () => {
+  const first = 'A'.repeat(INLINE_TEXT_LIMIT - 1)
+  const row = '<w:tr><w:tc><w:p><w:r><w:t>' + first + '</w:t></w:r></w:p></w:tc>'
+    + '<w:tc><w:p><w:r><w:t>𠮷</w:t></w:r></w:p></w:tc></w:tr>'
+  const bytes = zipWith('word/document.xml', '<w:document><w:body><w:tbl>' + row + '</w:tbl></w:body></w:document>')
+  const ref = { id: 'table', name: 'text.docx', bytes: bytes.length }
+  assert.equal(describeAttachment(ref, { bytes }).split('\n')[1], first + '\t')
+  assert.equal(describeAttachment(ref, { bytes }, { offset: INLINE_TEXT_LIMIT }).split('\n')[1], '𠮷')
+})
+
+test('DOCX ignores XML indentation, formatting tabs and comments without collapsing literal spaces', () => {
+  const xml = `<w:p>
+    <w:pPr><w:tabs><w:tab w:val="right" w:pos="100"/></w:tabs></w:pPr>
+    <w:r><w:t xml:space="preserve">  A  B </w:t></w:r>
+    <!-- <w:r><w:t>old</w:t></w:r> -->
+    <w:r><w:t>&amp;</w:t><w:tab/><w:tab/><w:t>C</w:t><w:br/><w:t>D</w:t></w:r>
+  </w:p>`
+  assert.equal(docxXmlToText(xml), '  A  B &\t\tC\nD')
+})
+
+test('DOCX decodes each run once, including CDATA, math text and alternate namespace prefixes', () => {
+  const xml = '<x:p><x:r><x:t><![CDATA[&amp; <A>]]></x:t><x:t>&amp;lt;</x:t></x:r>'
+    + '<m:r><m:t>π</m:t></m:r><x:r><x:cr/><x:t>𠮷</x:t></x:r></x:p>'
+  assert.equal(docxXmlToText(xml), '&amp; <A>&lt;π\n𠮷')
+})
+
 test('a DOCX without document.xml is a handled miss, not a crash', () => {
   assert.equal(readDocxText(zipWith('word/styles.xml', '<w/>')), undefined)
 })

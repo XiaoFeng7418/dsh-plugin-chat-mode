@@ -400,18 +400,51 @@ function findEndOfCentralDirectory(bytes) {
  * @returns {string}
  */
 export function docxXmlToText(xml) {
-  const spaced = xml
-    .replace(/<w:tab\b[^>]*\/>/g, '\t')
-    .replace(/<w:br\b[^>]*\/>/g, '\n')
-    .replace(/<w:cr\b[^>]*\/>/g, '\n')
-    .replace(/<\/w:p>/g, '\n</w:p>')
-  const stripped = spaced.replace(/<[^>]*>/g, '')
-  return decodeXmlEntities(stripped)
-    .replace(/\r\n?/g, '\n')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
+  // Read text runs instead of stripping markup: XML also contains field
+  // instructions, deleted revisions, and whitespace between consecutive runs.
+  // Walk the bounded part once, without building a DOM or resolving entities
+  // beyond the built-ins handled by decodeXmlEntities.
+  const tokens = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<(?:[^<>"']|"[^"<]*"|'[^'<]*')*>|[^<]+/g
+  const parts = []
+  let inText = false
+  let skip = 0
+  let cellStart = 0
+  for (const [token, literal] of xml.matchAll(tokens)) {
+    if (literal !== undefined || token[0] !== '<') {
+      if (inText && !skip) parts.push(literal ?? decodeXmlEntities(token))
+      continue
+    }
+    // Match the local name so alternate Word prefixes and math runs work.
+    const tag = /^<\/?(?:[\w.-]+:)?([\w.-]+)/.exec(token)
+    if (!tag) continue
+    const name = tag[1]
+    const closing = token[1] === '/'
+    const empty = token.endsWith('/>')
+    // Paragraph properties may contain tab stops, not actual text tabs.
+    if (skip || name === 'del' || name === 'moveFrom' || name === 'pPr') {
+      if (!empty) skip += closing ? -1 : 1
+      continue
+    }
+    if (!closing && name === 'tc') cellStart = parts.length
+    if (name === 't') inText = !closing && !empty
+    else if (!closing && name === 'tab') parts.push('\t')
+    else if (!closing && (name === 'br' || name === 'cr')) parts.push('\n')
+    else if (closing || empty) {
+      if (name === 'p') parts.push('\n')
+      // Replace only the last paragraph break of each cell, and the last
+      // cell separator of each row. Interior paragraphs stay intact.
+      if (name === 'tc') {
+        if (parts.length > cellStart && parts.at(-1) === '\n') parts.pop()
+        parts.push('\t')
+      }
+      if (name === 'tr') {
+        if (parts.at(-1) === '\t') parts.pop()
+        parts.push('\n')
+      }
+    }
+  }
+  if (parts.at(-1) === '\n') parts.pop()
+  return parts.join('').replace(/\r\n?/g, '\n')
 }
 
 /**

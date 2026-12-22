@@ -18,10 +18,10 @@
 
 **适配版本**：DSH `>=0.2.2-rc.1 <0.4.0-0`，已在桌面端自带的 `0.3.0-rc.4` 运行时验证。市集从插件清单读取此范围。
 
-在桌面端打开 **插件 → 添加插件**，粘贴下面的地址安装 [v0.7.5](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.5)。
+在桌面端打开 **插件 → 添加插件**，粘贴下面的地址安装 [v0.7.6](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.6)。
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.5
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.6
 ```
 
 完全退出 DSH（包括系统托盘）并重新打开。新建会话，选择 **Chat Mode（轻量增强）**。输入框左侧出现两个开关就可以使用了。只刷新网页可能仍会加载缓存的旧版按钮。
@@ -35,10 +35,10 @@ github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.5
 
 ```sh
 # 固定版本
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.5
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.6
 
 # 直接安装发行包
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.5/dsh-plugin-chat-mode-0.7.5.tgz
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.6/dsh-plugin-chat-mode-0.7.6.tgz
 
 # 使用默认分支的源码
 dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode

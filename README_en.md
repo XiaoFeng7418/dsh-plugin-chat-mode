@@ -18,10 +18,10 @@
 
 **Compatibility:** DSH `>=0.2.2-rc.1 <0.4.0-0`, verified on the `0.3.0-rc.4` runtime bundled with Desktop. The marketplace reads this range from the plugin manifest.
 
-In the desktop app, open **Plugins → Add plugin** and paste the address for [v0.7.5](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.5).
+In the desktop app, open **Plugins → Add plugin** and paste the address for [v0.7.6](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.6).
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.5
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.6
 ```
 
 Quit DSH completely, including the system tray, and reopen it. Start a conversation and select **Chat Mode (lightweight+)**. Look for two buttons on the left of the composer. A browser refresh alone may keep the old client bundle.
@@ -35,10 +35,10 @@ Choose one command. Replace `desktop` with your profile name if needed.
 
 ```sh
 # Pin the release
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.5
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.6
 
 # Install the release archive
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.5/dsh-plugin-chat-mode-0.7.5.tgz
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.6/dsh-plugin-chat-mode-0.7.6.tgz
 
 # Install from the default branch
 dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode

@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.6]
+
+### Fixed
+
+- DOCX extraction now reads text runs rather than all text between XML tags.
+  Skip deleted and moved-from runs and field instructions, while keeping
+  inserted text and the displayed field result.
+- Preserve table rows and columns, tabs, consecutive spaces and line breaks
+  across inline previews and subsequent pages. Ignore XML indentation and
+  paragraph tab-stop settings.
+
 ## [0.7.5]
 
 ### Changed
@@ -420,6 +431,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Initial release: a `Chat` preset with no tool rows, a short tone prompt, no
   environment snapshot and a `temperature` of 1.
 
+[0.7.6]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.2...v0.7.3
