@@ -73,6 +73,8 @@ DSH 0.3 自带一个「聊天模式」：`packages/bundle/web-app/presets/chat.p
 
 `/chat savings` 只统计本模式下 `assistant/message` 提交的最终 `usage`，助手每步上报的用量只计一次。输入为 `inputTokens + cacheReadTokens + cacheWriteTokens`，输出为 `outputTokens`。不另加 `totalTokens` 或 `reasoningTokens`，不计流式中间值和标题生成。会话从宿主释放时清除计数。
 
+多条搜索按去重后的顺序执行（最多 10 条），每条最多保留 10 个不同的来源链接。一次搜索共享 20,000 个 UTF-16 代码单元的提供商内容预算，优先保留完整链接。部分查询失败时保留其余结果，全部失败才报错。取消会立即停止等待，不保证上游服务也停止处理。
+
 ## 配置
 
 `~/.dsh/chat-mode.json`（`$DSH_HOME/chat-mode.json`）覆盖 `cordis.patch.yml` 里的行配置。优先级：内置默认值 → 行配置 → 用户文件。文件缺失就是纯默认；JSON 写坏或字段非法只报警告，不会让模式失效。
@@ -112,6 +114,7 @@ DSH 0.3 自带一个「聊天模式」：`packages/bundle/web-app/presets/chat.p
 - **布局**：组件挂载到 `conversation.input.left`，只有 `agentPreset` 投影为 `chat-mode` 时才渲染。按钮靠近附件入口，不随右侧模型档位的文字宽度移动。切换会话会重建组件，避免继承上个会话的动画和请求状态。
 - **深度思考**：通过 `useSyncExternalStore` 订阅当前会话的模型目录，读取 `pending ?? current`。点击调用 `directory.select()`，选档失败后宿主清除 `pending`，按钮回到原档位。
 - **智能搜索**：按钮调用 `remote.commands.execute(sessionId, line, [])`。只有 `ok` 为真且 `value.result.kind` 为 `success` 才保存新状态。手动输入命令时，按 `command/executed(sessionId, name, result)` 的位置参数读取 `/web` 和 `/chat` 状态回执，忽略帮助和错误文本。较早的点击回执不会覆盖后来已确认的状态。
+- **切换会话**：同一会话的多个输入框共享待确认的搜索开关，输入框重建不会重复发送命令。内存保留最近 256 个确认结果，活跃或等待中的会话不被淘汰。
 - **同步范围**：宿主没有提供搜索开关的实时投影。`localStorage` 只缓存本客户端最后确认的选择。在其他设备改过开关或宿主重启后，可以输入 `/chat` 重新同步。
 
 图标使用 `14 × 14` 的 SVG 坐标系。`useIconMotion` 通过 Web Animations API 在 420 毫秒内插值。思考图标的两条椭圆保持 ±45°，短半径从 3.36 收到 1.73，最窄时刻相差约 100 毫秒。中心点单独缩放。地球图标固定外圈、赤道和两极，三条经线通过调整贝塞尔曲线的横坐标移动。第 210 毫秒，中间的经线穿过球心，保持可见。
@@ -133,6 +136,8 @@ DSH 的 settings 表单只覆盖「active、可唯一寻址的 profile entry」�
 | DOCX | 从 `word/document.xml` 提取段落与表格文字，解压上限为 8 MiB，提取后沿用文本分页规则 |
 | PDF、旧版 `.doc` 或其他二进制文件 | 不抽取正文，建议转为支持的格式、上传截图或使用 Standard |
 | 大于 32 MiB 的文件 | 不解析，请拆分上传或使用 Standard |
+
+支持 UTF-8 与带 BOM 的 UTF-16（小端和大端）。分页沿用从 0 开始的 UTF-16 偏移量，遇到代理对会调整边界。继续读取时请使用上一页给出的 `offset`，末页不再提示续读。DOCX 的 8 MiB 限制同样适用于未压缩的正文，超限时不返回残缺内容。
 
 替换后，提取的文本可能直接显示在会话气泡里，便于后续追问。既有历史消息不会被改写。
 

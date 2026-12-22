@@ -185,28 +185,23 @@ function store(initial) {
 
 /** @param {() => boolean | undefined} [rememberedWeb] */
 function fixture(rememberedWeb = () => undefined) {
-  const runtime = harness()
+  const { h: runtime, open, receipt } = installedClient()
   /** @type {any[]} */
   const commands = []
   /** @type {any[]} */
   const selections = []
-  /** @type {Function} */
-  let executed = () => {}
   const presetStore = store('chat-mode')
   const directoryStore = store({ current: { provider: 'provider', model: 'model', reasoningEffort: 'off' } })
-  const webState = new Map()
   const props = {
-    sessionId: 'session', presetStore, directoryStore, webState,
+    ...open('session').props, presetStore, directoryStore,
     rememberedWeb,
-    rememberWeb: (id, value) => webState.set(id, value),
-    subscribeExecuted(listener) { executed = listener; return () => { executed = () => {} } },
     select(selection) { selections.push(selection); directoryStore.set({ current: selection }) },
     runCommand(line) {
       return new Promise((resolve, reject) => commands.push({ line, resolve, reject }))
     },
   }
   const view = runtime.mount(runtime.api.ChatToggles, props)
-  return { ...runtime, view, props, commands, selections, executed: (id) => executed(id) }
+  return { ...runtime, view, props, commands, selections, receipt }
 }
 
 for (const name of ['THINK_TRACKS', 'GLOBE_TRACKS']) {
@@ -368,7 +363,7 @@ test('three opaque meridians cross the globe without moving the poles, rim or eq
   icon.unmount()
 })
 
-test('web clicks are optimistic, ref-locked, recover after failure and remember only success', async () => {
+test('web clicks are optimistic, session-locked, recover after failure and remember only success', async () => {
   const h = fixture()
   const web = () => h.view.value.children[1].props
   const initial = web()
@@ -449,12 +444,11 @@ test('model and command updates still synchronize, while non-Chat presets render
   assert.equal(h.selections[0].reasoningEffort, 'high')
   assert.equal(h.view.value.children[0].props.active, true)
   h.props.directoryStore.set({ current: { provider: 'provider', model: 'model', reasoningEffort: 'off' } })
-  h.props.webState.set('session', true)
-  h.executed('other-session')
+  h.receipt('other-session', 'web', webOn)
   h.view.render()
   assert.equal(h.view.value.children[0].props.active, false)
   assert.equal(h.view.value.children[1].props.active, false)
-  h.executed('session')
+  h.receipt('session', 'web', webOn)
   h.view.render()
   assert.equal(h.view.value.children[1].props.active, true)
   h.props.presetStore.set('standard')
@@ -513,7 +507,10 @@ function installedClient(address) {
   const selections = []
   const requests = []
   const services = {
-    sessions: { subagentAddress: () => address, binding: () => ({ session: { projections: { faceOf: () => preset } } }) },
+    sessions: {
+      subagentAddress: address ? () => address : undefined,
+      binding: () => ({ session: { projections: { faceOf: name => name === 'agentPreset' ? preset : undefined } } }),
+    },
     modelDirectories: { directoryFor: () => ({ store: directory, select: value => selections.push(value) }) },
     remote: { commands: { execute: () => new Promise(resolve => requests.push(resolve)) } },
   }
@@ -529,11 +526,124 @@ function installedClient(address) {
     on(name, handler) { assert.equal(name, 'command/executed'); receipt = handler; return () => {} },
   })
   assert.equal(slot.name, 'conversation.input.left')
-  const session = component(slot.inject('a'))
+  const open = id => component(slot.inject(id))
+  const session = open('a')
   assert.equal(session.props.key, 'a')
   assert.notEqual(component(slot.inject('b')).props.key, session.props.key)
-  return { h, session, selections, requests, receipt: (...args) => receipt(...args) }
+  return { h, session, open, selections, requests, receipt: (...args) => receipt(...args) }
 }
+
+const webOn = { kind: 'success', text: '联网已开启：本会话可以使用搜索。' }
+const webOff = { kind: 'success', text: '联网已关闭：不再提供搜索。' }
+
+test('switching A → B → A keeps one pending search click per session and rolls back on failure', async () => {
+  const { h, open, requests } = installedClient()
+  const mount = id => {
+    const session = open(id)
+    return h.mount(session.type, session.props)
+  }
+  const first = mount('a')
+  const a = first.value.children[1].props.onClick()
+  first.unmount()
+  const other = mount('b')
+  assert.equal(other.value.children[1].props.active, false)
+  const b = other.value.children[1].props.onClick()
+  other.unmount()
+  const back = mount('a')
+  assert.equal(back.value.children[1].props.active, true)
+  back.value.children[1].props.onClick()
+  assert.equal(requests.length, 2)
+  requests[1]({ ok: true, value: { result: webOn } })
+  await b
+  requests[0]({ ok: false })
+  await a
+  assert.equal(back.render().children[1].props.active, false)
+  back.unmount()
+  const restored = mount('b')
+  assert.equal(restored.value.children[1].props.active, true)
+  restored.unmount()
+})
+
+test('typed confirmation frees the button; stale completion cannot roll back or unlock its successor', async () => {
+  for (const late of [{ ok: false }, { ok: true, value: { result: webOff } }]) {
+    const { h, session, receipt, requests } = installedClient()
+    const view = h.mount(session.type, session.props)
+    const button = () => view.render().children[1].props
+    const first = button().onClick()
+    receipt('a', 'web', webOff)
+    const second = button().onClick()
+    assert.equal(requests.length, 2)
+    requests[0](late)
+    await first
+    assert.equal(button().active, true)
+    button().onClick()
+    assert.equal(requests.length, 2)
+    requests[1]({ ok: true, value: { result: webOn } })
+    await second
+    assert.equal(button().active, true)
+    view.unmount()
+  }
+})
+
+test('a receipt between render and subscription is visible without another command', () => {
+  const { h, session, receipt, requests } = installedClient()
+  let initial = true
+  const view = h.mount(() => {
+    const output = session.type(session.props)
+    if (initial) {
+      initial = false
+      receipt('a', 'web', webOn)
+    }
+    return output
+  })
+  assert.equal(view.value.children[1].props.active, true)
+  assert.equal(requests.length, 0)
+  view.unmount()
+})
+
+test('the web cache stays bounded and restores evicted confirmations without sending commands', () => {
+  const { h, session, open, receipt, requests } = installedClient()
+  const storage = new Map()
+  Object.assign(h.window, {
+    localStorage: { getItem: id => storage.get(id), setItem: (id, value) => storage.set(id, value) },
+  })
+  receipt('a', 'web', webOn)
+  for (let i = 0; i < 2000; i++) receipt('other-' + i, 'web', webOff)
+  assert.ok(session.props.webState.size < 2000, 'inactive sessions must not accumulate forever')
+  assert.equal(session.props.pendingWeb.size, 0)
+  assert.equal(session.props.webState.has('a'), false)
+  const back = open('a')
+  const view = h.mount(back.type, back.props)
+  assert.equal(view.value.children[1].props.active, true)
+  assert.equal(requests.length, 0)
+  view.unmount()
+})
+
+test('without storage, a pending click retains its rollback value through cache churn', async () => {
+  const { h, session, receipt, requests } = installedClient()
+  receipt('a', 'web', webOn)
+  const first = h.mount(session.type, session.props)
+  const pending = first.value.children[1].props.onClick()
+  first.unmount()
+  for (let i = 0; i < 1000; i++) receipt('other-' + i, 'web', webOff)
+  requests[0]({ ok: false })
+  await pending
+  const back = h.mount(session.type, session.props)
+  assert.equal(back.value.children[1].props.active, true)
+  assert.equal(requests.length, 1)
+  back.unmount()
+})
+
+test('a stale button click after leaving Chat cannot change the model or send a command', async () => {
+  const h = fixture()
+  const [think, web] = h.view.value.children
+  h.props.presetStore.set('standard')
+  await think.props.onClick()
+  web.props.onClick()
+  assert.equal(h.commands.length, 0)
+  assert.equal(h.selections.length, 0)
+  h.view.unmount()
+})
 
 test('typed commands use the host’s positional receipt, ignore help and errors, and stay session-scoped', () => {
   const { h, session, receipt } = installedClient()
@@ -671,9 +781,8 @@ test('newer typed status wins over both late success and failure of a web click'
     const h = fixture()
     const pending = h.view.value.children[1].props.onClick()
     const confirmed = !succeeds
-    h.props.webState.set('session', confirmed)
-    h.executed('session')
-    if (succeeds) h.commands[0].resolve({ ok: true, value: { result: { kind: 'success' } } })
+    h.receipt('session', 'web', confirmed ? webOn : webOff)
+    if (succeeds) h.commands[0].resolve({ ok: true, value: { result: webOn } })
     else h.commands[0].reject(new Error('late failure'))
     await pending
     assert.equal(h.view.render().children[1].props.active, confirmed)

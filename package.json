@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-chat-mode",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "description": "Lightweight chat for DeepSeek Harness with DeepThink, optional web search, image and document support.",
   "license": "MIT",
   "type": "module",
@@ -20,6 +20,7 @@
     "locale",
     "icon.svg",
     "assets",
+    "screenshots.json",
     "CHANGELOG.md",
     "README.md",
     "README_en.md",

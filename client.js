@@ -22,6 +22,7 @@ window.__ModuleLoader__.load({
 
     const CHAT_PRESET = 'chat-mode'
     const STYLE_ID = 'chat-mode-toggles-styles'
+    const WEB_CACHE_LIMIT = 256
 
     // Scope the button reset to our slot. The tooltip mounts under body to escape clipping.
     const STYLES = `
@@ -440,22 +441,22 @@ window.__ModuleLoader__.load({
     function ChatToggles(props) {
       const preset = useSnapshot(props.presetStore)
       const directory = useSnapshot(props.directoryStore)
-      const [web, setWeb] = React.useState(() => {
-        return props.webState.get(props.sessionId) ?? props.rememberedWeb(props.sessionId) ?? false
-      })
+      const { sessionId, pendingWeb, webState, rememberedWeb, subscribeWeb } = props
+      const readWeb = React.useCallback(() => {
+        return pendingWeb.get(sessionId)?.next ?? webState.get(sessionId) ?? rememberedWeb(sessionId) ?? false
+      }, [sessionId, pendingWeb, webState, rememberedWeb])
+      const [web, setWeb] = React.useState(readWeb)
       const [theme, setTheme] = React.useState(() => detectTheme())
       // A ref, not state: it must already be true for a second click in the
       // same tick, and a busy render must never turn the button into a
       // disabled control.
-      const inFlight = React.useRef(false)
-      const webRevision = React.useRef(0)
       const thinkingInFlight = React.useRef(false)
 
       // DSH publishes pending immediately and clears it on success or failure.
       const { active: thinking, unavailable } = thinkingToggle(directory, props)
 
       const toggleThinking = React.useCallback(async () => {
-        if (thinkingInFlight.current) return
+        if (thinkingInFlight.current || props.presetStore.getSnapshot() !== CHAT_PRESET) return
         const snapshot = props.directoryStore.getSnapshot()
         const { current, pending } = snapshot
         if (!current || pending) return
@@ -480,33 +481,24 @@ window.__ModuleLoader__.load({
        * the remembered value untouched (it is only written on success).
        */
       const toggleWeb = React.useCallback(async () => {
-        if (inFlight.current) return
-        inFlight.current = true
-        const revision = props.webRevision ?? webRevision
-        const ticket = ++revision.current
-        const previous = props.webState.get(props.sessionId) ?? web
-        const next = !previous
-        setWeb(next)
+        if (pendingWeb.has(sessionId) || props.presetStore.getSnapshot() !== CHAT_PRESET) return
+        const previous = readWeb()
+        const ticket = { next: !previous }
+        pendingWeb.set(sessionId, ticket)
+        props.publishWeb(sessionId, ticket.next)
+        let confirmed
         try {
-          const response = await props.runCommand(next ? '/web on' : '/web off')
-          // A typed /web or /chat may have already confirmed a newer value.
-          if (ticket !== revision.current) return
-          const result = response?.value?.result
-          const confirmed = response?.ok ? webReceipt('web', result) : undefined
-          if (confirmed === undefined) {
-            setWeb(previous)
-            return
-          }
-          setWeb(confirmed)
-          props.rememberWeb(props.sessionId, confirmed)
+          const response = await props.runCommand(ticket.next ? '/web on' : '/web off')
+          if (response?.ok) confirmed = webReceipt('web', response.value?.result)
         } catch {
-          // Command failures surface in the transcript; the button must not
-          // stay stuck in a state the Host rejected.
-          if (ticket === revision.current) setWeb(previous)
-        } finally {
-          inFlight.current = false
+          /* the transcript surfaces command failures */
         }
-      }, [props, web])
+        // A typed confirmation can supersede this click and unlock a new one.
+        if (pendingWeb.get(sessionId) !== ticket) return
+        pendingWeb.delete(sessionId)
+        if (confirmed === undefined) props.publishWeb(sessionId, previous)
+        else props.rememberWeb(sessionId, confirmed)
+      }, [props, pendingWeb, sessionId, readWeb])
 
       React.useEffect(() => {
         ensureStyles()
@@ -518,12 +510,11 @@ window.__ModuleLoader__.load({
         return () => observer.disconnect()
       }, [])
 
-      const { subscribeExecuted, sessionId, webState } = props
-      React.useEffect(() => subscribeExecuted((id) => {
-        if (id !== sessionId) return
-        webRevision.current++
-        setWeb(webState.get(id))
-      }), [subscribeExecuted, sessionId, webState])
+      React.useEffect(() => {
+        const unsubscribe = subscribeWeb(sessionId, setWeb)
+        setWeb(readWeb()) // Catch changes between the first render and subscription.
+        return unsubscribe
+      }, [subscribeWeb, sessionId, readWeb])
 
       if (preset !== CHAT_PRESET) return null
 
@@ -556,15 +547,28 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'sessions', 'modelDirectories', 'remote', 'remote.commands'],
       apply(ctx) {
         const webState = new Map()
-        const revisions = new Map()
-        const revisionFor = id => {
-          if (!revisions.has(id)) revisions.set(id, { current: 0 })
-          return revisions.get(id)
+        // A request belongs to its session, not to a particular composer mount.
+        const pendingWeb = new Map()
+        const listeners = new Map()
+        const trimWebState = () => {
+          for (const id of webState.keys()) {
+            if (webState.size <= WEB_CACHE_LIMIT) break
+            if (!listeners.has(id) && !pendingWeb.has(id)) webState.delete(id)
+          }
         }
-        const listeners = new Set()
-        const subscribeExecuted = listener => {
-          listeners.add(listener)
-          return () => { listeners.delete(listener) }
+        const subscribeWeb = (id, listener) => {
+          if (!listeners.has(id)) listeners.set(id, new Set())
+          const group = listeners.get(id)
+          group.add(listener)
+          return () => {
+            group.delete(listener)
+            if (!group.size) listeners.delete(id)
+            trimWebState()
+          }
+        }
+        const publishWeb = (id, value) => {
+          trimWebState()
+          for (const listener of listeners.get(id) ?? []) listener(value)
         }
         const sessions = ctx.get('sessions')
         const directories = ctx.get('modelDirectories')
@@ -584,11 +588,12 @@ window.__ModuleLoader__.load({
           }
         }
         const rememberWeb = (sessionId, value) => {
+          webState.delete(sessionId) // Keep recent confirmations even without localStorage.
           webState.set(sessionId, value)
           try {
             window.localStorage.setItem(`chat-mode:web:${sessionId}`, value ? 'on' : 'off')
           } catch { /* private mode */ }
-          for (const listener of listeners) listener(sessionId)
+          publishWeb(sessionId, value)
         }
 
         // Command UI emits three positional arguments. Only a successful
@@ -596,7 +601,7 @@ window.__ModuleLoader__.load({
         ctx.on('command/executed', (sessionId, name, result) => {
           const value = webReceipt(name, result)
           if (value === undefined) return
-          revisionFor(sessionId).current++
+          pendingWeb.delete(sessionId)
           rememberWeb(sessionId, value)
         })
 
@@ -612,7 +617,7 @@ window.__ModuleLoader__.load({
             return {
               sessionId,
               webState,
-              webRevision: revisionFor(sessionId),
+              pendingWeb,
               modelSelectable: () => {
                 const address = sessions.subagentAddress?.(sessionId)
                 return address == null || address.mode === 'continuable'
@@ -624,7 +629,8 @@ window.__ModuleLoader__.load({
               runCommand: (line) => remote.commands.execute(sessionId, line, []),
               rememberedWeb,
               rememberWeb,
-              subscribeExecuted,
+              subscribeWeb,
+              publishWeb,
             }
           },
         }, (props) => React.createElement(ChatToggles, { ...props, key: props.sessionId })))

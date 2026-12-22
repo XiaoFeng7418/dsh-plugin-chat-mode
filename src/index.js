@@ -241,9 +241,7 @@ export function apply(ctx, config = {}) {
       ? turnAttachments(agent)
       : rememberTurnAttachments(agent, decision.messages)
     replaceMask(agent)
-    // Project even without readable attachments: older `file` blocks would
-    // otherwise still render the host's "Read that path with your file tools"
-    // sentence, which no turn in chat mode can honour.
+    // Leave history unchanged, even when the user uploads the same file again.
     const messages = await projectAttachments(decision.messages, allowed, async (ref) => {
       const loaded = await loadAttachment(ref)
       return describeAttachment(ref, loaded)

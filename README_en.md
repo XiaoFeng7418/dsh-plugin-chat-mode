@@ -18,10 +18,10 @@
 
 **Compatibility:** DSH `>=0.2.2-rc.1 <0.4.0-0`, verified on the `0.3.0-rc.4` runtime bundled with Desktop. The marketplace reads this range from the plugin manifest.
 
-In the desktop app, open **Plugins → Add plugin** and paste the address for [v0.7.2](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.2).
+In the desktop app, open **Plugins → Add plugin** and paste the address for [v0.7.3](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.3).
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.2
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.3
 ```
 
 Quit DSH completely, including the system tray, and reopen it. Start a conversation and select **Chat Mode (lightweight+)**. Look for two buttons on the left of the composer. A browser refresh alone may keep the old client bundle.
@@ -35,10 +35,10 @@ Choose one command. Replace `desktop` with your profile name if needed.
 
 ```sh
 # Pin the release
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.2
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.3
 
 # Install the release archive
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.2/dsh-plugin-chat-mode-0.7.2.tgz
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.3/dsh-plugin-chat-mode-0.7.3.tgz
 
 # Install from the default branch
 dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode
@@ -64,7 +64,7 @@ On `0.3.0-rc.1`, team tools registered directly on the agent can remain visible.
 
 - **DeepThink** prefers `high` when available and otherwise uses a supported thinking level. The button is unavailable if the model cannot switch between thinking and `off`.
 - **Search** enables `web_search` and `web_fetch` for this session. The preset uses its own `deepseek-official` search and `http` fetch by default. Set `webSearchProvider` to `inherit` to use the host settings. Clicking the button makes no search request.
-- **Images and files** can go straight into the conversation. The host and model handle images. Text and DOCX files include the first 8,192 characters inline, with the rest available on demand. Files over 32 MiB are skipped. For PDFs and legacy `.doc` files, send a screenshot or convert the file first.
+- **Images and files** can go straight into the conversation. The host and model handle images. UTF-8, BOM-marked UTF-16 and DOCX files are paged on demand without splitting emoji or other supplementary characters. Files over 32 MiB are skipped. For PDFs and legacy `.doc` files, send a screenshot or convert the file first.
 
 Both buttons appear only in this preset. The icons follow the motion of the DeepSeek web composer and can reverse mid-animation. With reduced motion enabled, they switch directly to their final state.
 

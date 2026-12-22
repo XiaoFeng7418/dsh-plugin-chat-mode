@@ -4,6 +4,24 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.3]
+
+### Added
+
+- Read UTF-16 LE/BE text with a byte order mark, including Windows CSV exports.
+- Declare the composer animation and token comparison images for the marketplace.
+
+### Fixed
+
+- Keep surrogate pairs intact across attachment pages, return exact continuation
+  offsets and stop at the end. Re-uploading a file no longer changes history.
+- Refuse oversized stored DOCX parts instead of returning partial text. Decode XML
+  entities once and report unsupported encodings instead of showing broken text.
+- Keep partial search results, deduplicate queries and sources, cap provider text
+  across the batch, and stop waiting on cancellation even for slow providers.
+- Share pending Search state across composer remounts, bound the confirmation cache
+  and ignore clicks on stale controls after switching away from Chat Mode.
+
 ## [0.7.2] - 2026-12-22
 
 ### Changed
@@ -374,6 +392,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Initial release: a `Chat` preset with no tool rows, a short tone prompt, no
   environment snapshot and a `temperature` of 1.
 
+[0.7.3]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.6.0...v0.7.0

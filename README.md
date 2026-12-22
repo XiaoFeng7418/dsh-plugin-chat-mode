@@ -18,10 +18,10 @@
 
 **适配版本**：DSH `>=0.2.2-rc.1 <0.4.0-0`，已在桌面端自带的 `0.3.0-rc.4` 运行时验证。市集从插件清单读取此范围。
 
-在桌面端打开 **插件 → 添加插件**，粘贴下面的地址安装 [v0.7.2](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.2)。
+在桌面端打开 **插件 → 添加插件**，粘贴下面的地址安装 [v0.7.3](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.3)。
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.2
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.3
 ```
 
 完全退出 DSH（包括系统托盘）并重新打开。新建会话，选择 **Chat Mode（轻量增强）**。输入框左侧出现两个开关就可以使用了。只刷新网页可能仍会加载缓存的旧版按钮。
@@ -35,10 +35,10 @@ github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.2
 
 ```sh
 # 固定版本
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.2
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.3
 
 # 直接安装发行包
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.2/dsh-plugin-chat-mode-0.7.2.tgz
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.3/dsh-plugin-chat-mode-0.7.3.tgz
 
 # 使用默认分支的源码
 dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode
@@ -64,7 +64,7 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-plugin-chat-mode
 
 - **深度思考**开启时优先选 `high`，否则选模型支持的其他思考档位。模型无法在思考和 `off` 之间切换时，按钮不可用。
 - **智能搜索**为当前会话启用 `web_search` 和 `web_fetch`。默认用预设独立的 `deepseek-official` 搜索和 `http` 抓取。设 `webSearchProvider` 为 `inherit` 可跟随宿主设置。点击开关本身不会发起搜索。
-- **图片与附件**可直接拖入对话。图片由宿主和模型处理，文本与 DOCX 会提取正文。超过 8,192 个字符的部分可按需分页读取。插件不加载超过 32 MiB 的文件，也不提取 PDF 和旧版 `.doc`，可改传截图或转换格式。
+- **图片与附件**可直接拖入对话。图片由宿主和模型处理，支持 UTF-8、带 BOM 的 UTF-16 文本和 DOCX。长文件按需分页，翻页不会截断表情或生僻字。插件不加载超过 32 MiB 的文件，也不提取 PDF 和旧版 `.doc`，可改传截图或转换格式。
 
 两个开关只在本预设显示。切换时图标会像 DeepSeek 网页版一样收放或转动，途中反向切换会接着当前进度播放。启用系统的「减少动态效果」后，图标直接切换到最终状态。
 

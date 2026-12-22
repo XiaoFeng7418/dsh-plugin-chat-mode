@@ -73,6 +73,8 @@ A request may carry `temperature` when its resolved effort is `off`, or when eff
 
 `/chat savings` counts each Chat Mode step once, using the final `usage` reported in `assistant/message`. Input is `inputTokens + cacheReadTokens + cacheWriteTokens` and output is `outputTokens`. It skips `totalTokens` and `reasoningTokens` to avoid double counting, and excludes interim stream counts and title generation. The counters reset when the host disposes of the session.
 
+Search runs up to 10 distinct queries in order and keeps up to 10 unique sources per query. A batch shares a budget of 20,000 UTF-16 units for provider content, prioritizing complete citation URLs. A failed query does not discard successful results. Cancellation stops waiting immediately, although an upstream provider may keep processing.
+
 ## Configuration
 
 `~/.dsh/chat-mode.json` (`$DSH_HOME/chat-mode.json`) overrides the row config in `cordis.patch.yml`. Priority: built-in defaults → row config → user file. A missing file means pure defaults; broken JSON or invalid values only produce warnings and never disable the mode.
@@ -112,6 +114,7 @@ The host loads `client.js` as a classic script. It registers with `window.__Modu
 - **Placement.** The component mounts in `conversation.input.left` when the `agentPreset` projection is `chat-mode`. Anchoring the buttons next to attachments keeps them still when the model selector changes width. A session key isolates pending actions and animations across conversations.
 - **DeepThink.** `useSyncExternalStore` subscribes to the session model directory. The button reads `pending ?? current` and calls `directory.select()`. When a selection fails, the host clears `pending` and the previous level reappears.
 - **Search.** A click calls `remote.commands.execute(sessionId, line, [])`. The client saves a change only when `ok` is true and `value.result.kind` is `success`. Typed `/web` and `/chat` commands use positional `command/executed(sessionId, name, result)` events. Help and error messages do not change the selection. A late click response cannot overwrite a newer confirmation.
+- **Session switches.** Composers for the same session share pending Search changes, so remounts do not repeat a command. The in-memory cache keeps the last 256 confirmations, protecting active sessions and pending requests from eviction.
 - **Cross-client sync.** The host has no live projection for web access. `localStorage` holds the last confirmed choice in this browser. Run `/chat` to refresh after restarting the host or changing the setting on another device.
 
 `useIconMotion` uses the Web Animations API to interpolate SVG geometry in a 14 × 14 viewBox over 420 ms. The two orbits stay at ±45°. Each minor radius contracts from 3.36 to 1.73, with the minima about 100 ms apart. The core pulses separately. Three globe meridians shift their horizontal Bézier coordinates while the rim, equator and poles stay fixed. At 210 ms the central meridian is a visible straight line through the centre.
@@ -133,6 +136,8 @@ DSH's settings forms only cover volatile fields of active, uniquely addressable 
 | DOCX | Read paragraphs and table text from `word/document.xml` with an 8 MiB decompression cap, then use the same paging rules |
 | PDF, legacy `.doc` or other binaries | No text extraction. Convert the file, send a screenshot or use Standard |
 | Files over 32 MiB | Skipped. Split the upload or use Standard |
+
+Text supports UTF-8 and BOM-marked UTF-16 (LE or BE). Offsets are zero-based UTF-16 units. Page boundaries adjust to keep surrogate pairs together. Use the exact `offset` from the previous page; the final page has no continuation hint. The 8 MiB DOCX limit also applies to uncompressed document parts. Oversized parts are not returned as partial documents.
 
 Extracted text can appear in the conversation bubble and be available for follow-up questions. The plugin leaves prior messages unchanged.
 

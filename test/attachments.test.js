@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { deflateRawSync } from 'node:zlib'
 import {
   ATTACHMENT_TOOL_NAME,
+  INLINE_TEXT_LIMIT,
   attachmentToolDefinition,
   collectLastUserAttachments,
   createAttachmentLoader,
@@ -83,6 +84,20 @@ test('small UTF-8 files are extracted verbatim, without the BOM', () => {
   assert.equal(extracted.text, '第一行\r\nsecond line\n')
 })
 
+test('text with a UTF-16 byte order mark works in either byte order', () => {
+  const text = '第一行\r\n𠮷🙂'
+  const le = Buffer.from('\uFEFF' + text, 'utf16le')
+  for (const bytes of [le, Buffer.from(le).swap16()]) {
+    assert.deepEqual(extractAttachmentText('export.csv', bytes), { kind: 'text', text })
+  }
+})
+
+test('invalid encoded text is not passed to the model as replacement characters', () => {
+  for (const bytes of [Buffer.from([0xc3, 0x28]), Buffer.from([0xff, 0xfe, 0x41])]) {
+    assert.equal(extractAttachmentText('export.txt', bytes).kind, 'other')
+  }
+})
+
 test('a binary payload is refused instead of decoded as mojibake', () => {
   const bytes = Buffer.from([0x00, 0x01, 0x02, 0xff, 0xfe, 0x00, 0x10])
   const extracted = extractAttachmentText('payload.bin', bytes)
@@ -135,8 +150,14 @@ test('an oversized DOCX part is refused by the inflate budget', () => {
   assert.equal(readDocxText(docx), undefined)
 })
 
+test('oversized stored DOCX parts are rejected rather than silently truncated', () => {
+  const docx = zipWith('word/document.xml', 'a'.repeat(8 * 1024 * 1024 + 1))
+  assert.equal(readDocxText(docx) === undefined, true)
+})
+
 test('the XML decoder restores named and numeric entities exactly once', () => {
   assert.equal(decodeXmlEntities('&lt;a&gt; &amp;lt; &#65; &#x4F60;'), '<a> &lt; A 你')
+  assert.equal(decodeXmlEntities('&#x26;#65; &#38;amp; &#x1F642;'), '&#65; &amp; 🙂')
 })
 
 test('the last user message decides which attachments the turn may read', () => {
@@ -188,6 +209,15 @@ test('history keeps its own file blocks while the current upload is inlined', as
   assert.match(projected[2].content[0].text, /hi/u)
 })
 
+test('a repeated upload id uses the new file name, not the one from history', async () => {
+  const upload = name => ({ role: 'user', content: [{ type: 'file', attachment: { attachmentId: 'same', name, bytes: 4 } }] })
+  const messages = [upload('old.pdf'), upload('new.txt')]
+  const allowed = collectLastUserAttachments(messages)
+  const projected = await projectAttachments(messages, allowed, async ref => ref.name)
+  assert.equal(projected[0], messages[0])
+  assert.equal(projected[1].content[0].text, 'new.txt')
+})
+
 test('a request without file blocks is returned untouched', async () => {
   const messages = [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }]
   assert.equal(await projectAttachments(messages, new Map(), async () => ''), messages)
@@ -212,15 +242,48 @@ test('paging through a long attachment reports the remaining range', async () =>
   const text = 'abcdefghij'.repeat(4)
   const first = describeAttachment(ref, { bytes: Buffer.from(text) }, { limit: 10 })
   assert.match(first, /showing characters 0–10 of 40/u)
+  assert.match(first, /offset=10/u)
   const second = describeAttachment(ref, { bytes: Buffer.from(text) }, { offset: 30, limit: 10 })
   assert.match(second, /showing characters 30–40 of 40/u)
+  assert.doesNotMatch(second, /continue/u)
   assert.equal(second.includes('[showing characters 0–'), false)
 })
 
-test('the loader reads the stored copy of the exact reference', async () => {
+test('following page offsets reconstructs astral characters at the inline boundary and at tiny limits', () => {
+  const text = 'a'.repeat(INLINE_TEXT_LIMIT - 1) + '𠮷🙂b'
+  const bytes = Buffer.from(text)
+  const ref = { id: 'id', name: 'test.txt', bytes: bytes.length }
+  let offset = 0
+  let joined = ''
+  for (const limit of [undefined, 1, 0.5, 1]) {
+    const page = describeAttachment(ref, { bytes }, { offset, limit })
+    const chunk = page.split('\n')[1]
+    assert.ok(chunk.length > 0 && Buffer.from(chunk).toString() === chunk)
+    joined += chunk
+    if (joined.length < text.length) {
+      offset = Number(/offset=(\d+)/u.exec(page)?.[1])
+      assert.equal(offset, joined.length)
+    } else assert.doesNotMatch(page, /continue/u)
+  }
+  assert.equal(joined, text)
+})
+
+test('offsets inside a surrogate pair and beyond EOF yield valid ranges', () => {
+  const ref = { id: 'id', name: 'test.txt', bytes: 6 }
+  const loaded = { bytes: Buffer.from('a🙂b') }
+  const middle = describeAttachment(ref, loaded, { offset: 2, limit: 2 })
+  assert.equal(middle.split('\n')[1], '🙂')
+  assert.match(middle, /1–3 of 4; .*offset=3/u)
+  const past = describeAttachment(ref, loaded, { offset: 900 })
+  assert.match(past, /end of attachment.*4/u)
+  assert.doesNotMatch(past, /continue|900/u)
+})
+
+test('the loader reads the stored copy of the exact reference', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'chat-mode-att-'))
   const path = join(dir, 'stored')
   writeFileSync(path, 'stored bytes')
+  t.after(() => { unlinkSync(path); rmdirSync(dir) })
   const seen = []
   const load = createAttachmentLoader(() => ({
     fileHostPath: (ref) => {
@@ -294,6 +357,15 @@ test('a text-only claim clears the previous upload', () => {
   assert.equal(turnAttachments(agent).size, 1)
   rememberClaimedMessage(agent, { role: 'user', content: [{ type: 'text', text: 'plain follow-up' }] })
   assert.equal(turnAttachments(agent).size, 0)
+})
+
+test('a plain string user message clears attachments on both host paths', () => {
+  const agent = {}
+  const file = { role: 'user', content: [{ type: 'file', attachment: { attachmentId: 'old' } }] }
+  const plain = { role: 'user', content: 'follow-up' }
+  rememberClaimedMessage(agent, file)
+  assert.equal(rememberClaimedMessage(agent, plain).size, 0)
+  assert.equal(collectLastUserAttachments([file, plain]).size, 0)
 })
 
 test('claims of non-user messages never widen or clear the allow list', () => {
