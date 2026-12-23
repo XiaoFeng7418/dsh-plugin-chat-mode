@@ -33,19 +33,20 @@ With `promptMode: "empty"` the `system` field is absent as well.
 
 ### Engine differences
 
-The manifest declares `engines.dsh` as `>=0.2.2-rc.1 <0.4.0-0`. The marketplace and loader include prereleases when matching this range. It includes DSH Go and `0.3.0-rc.4` but excludes 0.4 prereleases.
+The manifest declares `engines.dsh` as `>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1`. The marketplace and loader include prereleases when matching. The first range preserves DSH Go and 0.3 support; the second admits only the tested 0.4 preview. The v0.7.6 upper bound made alpha.1 skip the bundle before loading it. Update the plugin rather than granting an exemption.
 
-We repeated the four turns below using the DSH `0.3.0-rc.4` runtime bundled with Windows Desktop, an isolated Web profile and a synthetic model. Results matched the earlier rc.2 check with `agent-team` enabled. No external model, search or fetch calls were made.
+We tested the `0.3.0-rc.4` runtime bundled with Windows Desktop and `0.4.0-alpha.1` from npm in separate Web profiles. Both hosts dispatched search, fetch and attachment paging with a synthetic model and simulated web responses. The third turn included a PNG, a UTF-16 CSV and a DOCX with tracked changes.
 
 | Request | Tools | Names |
 | --- | ---: | --- |
 | Plain chat | 0 | None |
 | Search on | 2 | `web_search`, `web_fetch` |
-| Search on with a large text attachment | 3 | `web_search`, `web_fetch`, `read_attachment` |
+| Search on with an image and files | 3 | `web_search`, `web_fetch`, `read_attachment` |
 | Next text-only turn with Search off | 0 | None |
 
 Attachment access lasts one turn. Leaving Search on keeps the two web tools on the next text-only turn. The host may serialize an empty list as `"tools": []`.
 
+- The preset calls `tools.setRoot()` directly, so it does not need the registry selector removed in alpha.1. Client injection retains `remote.commands` for older hosts. Cordis in alpha.1 normalizes that service key to `remote:commands`. Recheck this behavior and the composer slot on subsequent previews.
 - rc.4 registers `cua_run_code` directly on the agent, bypassing inherited restrictions. When `tools.setRoot()` is available, a preset-local registry limits both declarations and dispatch to the three names above, subject to the current agent restrictions. Other presets are unaffected. Older hosts need no extra registry package.
 - On older hosts without this API, agent-local team tools can remain visible. The earlier `0.3.0-rc.1` check showed nine extra tools.
 - `0.2.2-rc.1` (DSH Go) can also retain team tools. It does not emit `agent/inbox/claimed`, so the plugin reads the current user message in `agent/pre-step`.

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Script } from 'node:vm'
+import satisfies from 'semver/functions/satisfies.js'
 
 const read = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8')
 const pkg = JSON.parse(read('package.json'))
@@ -9,7 +10,15 @@ const client = read('client.js').replace(/\r\n/g, '\n')
 const patch = read('cordis.patch.yml')
 
 test('the bundle advertises its DSH range to both the loader and the marketplace', () => {
-  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.1 <0.4.0-0')
+  // DSH includes prereleases when checking engines.dsh. Keep the old range
+  // and opt into verified previews individually, not the entire next minor.
+  const accepts = version => satisfies(version, pkg.engines.dsh, { includePrerelease: true })
+  for (const version of ['0.2.2-rc.1', '0.2.2-rc.5', '0.3.0-rc.4', '0.3.0-rc.5', '0.3.0', '0.4.0-alpha.1']) {
+    assert.equal(accepts(version), true, version)
+  }
+  for (const version of ['0.2.1', '0.4.0-alpha.0', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0', '0.5.0']) {
+    assert.equal(accepts(version), false, version)
+  }
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
   assert.ok(pkg.files.includes('cordis.patch.yml'))
 })

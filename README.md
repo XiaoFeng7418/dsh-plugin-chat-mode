@@ -16,12 +16,12 @@
 
 ## 安装与升级
 
-**适配版本**：DSH `>=0.2.2-rc.1 <0.4.0-0`，已在桌面端自带的 `0.3.0-rc.4` 运行时验证。市集从插件清单读取此范围。
+**适配版本**：DSH `>=0.2.2-rc.1 <0.4.0-0`，以及预览版 `0.4.0-alpha.1`。使用 `0.3.0-rc.4` 无需升级 DSH；切换到 alpha.1 前请先将插件更新至 v0.7.7 或更高版本。
 
-在桌面端打开 **插件 → 添加插件**，粘贴下面的地址安装 [v0.7.6](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.6)。
+在桌面端打开 **插件 → 添加插件**，粘贴下面的地址安装 [v0.7.7](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.7)。
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.6
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.7
 ```
 
 完全退出 DSH（包括系统托盘）并重新打开。新建会话，选择 **Chat Mode（轻量增强）**。输入框左侧出现两个开关就可以使用了。只刷新网页可能仍会加载缓存的旧版按钮。
@@ -35,10 +35,10 @@ github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.6
 
 ```sh
 # 固定版本
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.6
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.7
 
 # 直接安装发行包
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.6/dsh-plugin-chat-mode-0.7.6.tgz
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.7/dsh-plugin-chat-mode-0.7.7.tgz
 
 # 使用默认分支的源码
 dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode
@@ -54,7 +54,7 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-plugin-chat-mode
 
 在 DSH Go 侧栏切换到**网页界面**，通过 **插件 → +** 添加上面的 GitHub 地址并启用。新建会话时选择 **Chat Mode（轻量增强）**。原生界面不显示 DSH 的预设列表。
 
-在启用电脑操作功能的 DSH `0.3.0-rc.4` 隔离环境中，普通对话请求包含 0 个工具，开启搜索后有 2 个，再附上大文本时共 3 个。关闭搜索后，下一轮纯文本请求恢复为 0 个。验证使用合成模型，未调用外部服务。
+在 DSH `0.3.0-rc.4` 和 `0.4.0-alpha.1` 的独立 Web 环境中，普通对话请求包含 0 个工具，开启搜索后有 2 个，再附上文件时共 3 个。关闭搜索后，下一轮纯文本请求恢复为 0 个。验证使用合成模型和模拟搜索结果。
 
 `0.3.0-rc.1` 上直接注册到智能体的团队工具仍可能保留。插件也兼容 `0.2.2-rc.1`（DSH Go）和 `0.2.2-rc.5`，详见[引擎差异](docs/TECHNICAL.md)。
 
