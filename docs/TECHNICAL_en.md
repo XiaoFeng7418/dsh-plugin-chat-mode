@@ -7,27 +7,27 @@ For readers who want the implementation details, want to explain a difference, o
 ## How it works
 
 - The **preset** comes from `preset-chat-mode` (`config.id: chat-mode`) in `cordis.patch.yml`. It skips the usual work tools. The plugin exposes web and attachment tools based on the session and the current message.
-- **The system prompt is replaced wholesale.** The `chat-mode` row registers a `complete: true` system-prompt section; after `assemble()` it becomes the only section, so the harness identity, engineering rules and persona paragraphs are all dropped. Its `text` is a function that reads session state from `context.agent`, which is how one section serves different tones per session. In the `empty` tone the text is `''`, and the serialized `system` field disappears entirely.
-- **Environment snapshot.** `suppressRuntimeContext()` drops OS / git / cwd / file-tree context. Content that other plugins inject as **user messages** (workspace reminders, memory blocks) is outside this plugin's reach and still appears.
+- **System prompt.** The `chat-mode` row registers a `complete: true` section that replaces the other system sections. Its `text` reads the session tone from `context.agent` instead of appending engineering rules and the default identity.
+- **Environment details.** `suppressRuntimeContext()` disables **optional** context. The host can still send `required` context as a user message. Both plugin runs in the isolated rc.4 Web profile included `working-directory:current` (the current working directory). A shorter prompt does not anonymize paths.
 - **Tool filtering** uses `tools.restrict` at both preset and agent scope. When Search or attachments change, the plugin releases the old agent restriction before applying the new one so the lists do not intersect. Switching away from Chat Mode, disposing of the agent or unloading the plugin releases the corresponding restrictions.
 - **Temperature** follows the effort already resolved for this request in `agent/request`. Selecting the next model does not affect the current request. The plugin leaves `provider`, `model` and `reasoningEffort` unchanged.
-- **Compaction.** The preset mounts the standard `compaction-basic` backend; it only runs under context pressure and never adds text to ordinary turns.
-- **No default preset is modified.** New loader/preset ids (`preset-chat-mode` / `chat-mode`) are used because a Cordis patch replaces a same-id row wholesale rather than merging.
+- **Compaction.** The preset uses `compaction-basic` to compact under context pressure without adding tool definitions to ordinary turns.
+- **Preset isolation.** Separate loader and preset IDs leave `standard`, `ptc`, `minimal` and the built-in `chat` preset intact.
 - **Installation.** `dsh plugin add` records the package in the profile dependencies and `dsh.profile.bundles`; the bundle's `dsh.bundle.patch` points at `cordis.patch.yml`, and the loader inserts the `preset-chat-mode` row at startup.
 
 ## Request shape
 
 This example shows a first DeepSeek turn with empty history. Fields vary by model, adapter and installed plugins.
 
-| Field | Standard mode | Chat mode (`web-tone`) |
+| Field | Standard (not built-in `chat`) | Chat Mode (`web-tone`) |
 | --- | --- | --- |
-| `system` | several KB of workflow rules + environment snapshot | a short Chinese prompt asking for replies in the user’s language |
-| `tools` | ~20–103 schemas depending on installed plugins | web and attachment tools as needed, possibly `[]` when none are present |
+| `system` | Coding assistant identity and workflow rules | A short Chinese prompt asking for replies in the user’s language |
+| `tools` | Depends on the preset and enabled plugins | No tool definitions by default; web and attachment tools as needed |
 | `thinking` | Depends on the model and adapter | Defaults to `off` if no level was selected and the host emits `agent/inbox/claimed` |
 | `temperature` | Depends on call settings | Defaults to `1` when thinking is known to be off |
 | `max_tokens` | the harness' configured cap | the same cap (this plugin does not change it) |
 
-With `promptMode: "empty"` the `system` field is absent as well.
+`promptMode: "empty"` returns an empty prompt. The adapter determines whether to omit the `system` field. A host with no tools may still serialize `"tools": []`. Neither case implies zero input tokens.
 
 `web-tone`, `concise` and `creative` prepend the local date as `今天是YYYY-MM-DD。` by default. This string stays the same throughout the local day. Use `includeDate: false` to omit it. `empty` and `custom` never add the date.
 
@@ -35,7 +35,7 @@ With `promptMode: "empty"` the `system` field is absent as well.
 
 The manifest declares `engines.dsh` as `>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1`. The marketplace and loader include prereleases when matching. The first range preserves DSH Go and 0.3 support; the second admits only the tested 0.4 preview. The v0.7.6 upper bound made alpha.1 skip the bundle before loading it. Update the plugin rather than granting an exemption.
 
-We tested the `0.3.0-rc.4` runtime bundled with Windows Desktop and `0.4.0-alpha.1` from npm in separate Web profiles. Both hosts dispatched search, fetch and attachment paging with a synthetic model and simulated web responses. The third turn included a PNG, a UTF-16 CSV and a DOCX with tracked changes.
+**Functional check, not a token measurement.** We tested the `0.3.0-rc.4` runtime bundled with Windows Desktop and `0.4.0-alpha.1` from npm in separate Web profiles. Both hosts dispatched search, fetch and attachment paging with a synthetic model and simulated web responses. The third turn included a PNG, a UTF-16 CSV and a DOCX with tracked changes.
 
 | Request | Tools | Names |
 | --- | ---: | --- |
@@ -44,11 +44,11 @@ We tested the `0.3.0-rc.4` runtime bundled with Windows Desktop and `0.4.0-alpha
 | Search on with an image and files | 3 | `web_search`, `web_fetch`, `read_attachment` |
 | Next text-only turn with Search off | 0 | None |
 
-Attachment access lasts one turn. Leaving Search on keeps the two web tools on the next text-only turn. The host may serialize an empty list as `"tools": []`.
+The table counts tool definitions visible to the model, not tool calls. File access lasts until the next user message. Leaving Search on keeps the two web tools on the next text-only turn.
 
 - The preset calls `tools.setRoot()` directly, so it does not need the registry selector removed in alpha.1. Client injection retains `remote.commands` for older hosts. Cordis in alpha.1 normalizes that service key to `remote:commands`. Recheck this behavior and the composer slot on subsequent previews.
 - rc.4 registers `cua_run_code` directly on the agent, bypassing inherited restrictions. When `tools.setRoot()` is available, a preset-local registry limits both declarations and dispatch to the three names above, subject to the current agent restrictions. Other presets are unaffected. Older hosts need no extra registry package.
-- On older hosts without this API, agent-local team tools can remain visible. The earlier `0.3.0-rc.1` check showed nine extra tools.
+- On older hosts without full filtering, such as `0.3.0-rc.1`, team tools registered directly on the agent may remain visible.
 - `0.2.2-rc.1` (DSH Go) can also retain team tools. It does not emit `agent/inbox/claimed`, so the plugin reads the current user message in `agent/pre-step`.
 - `0.2.2-rc.5` supports `tools.definitions()` and registration with `when`. On `0.3`, the plugin enumerates tools with `tools.getAll()` and controls visibility with a per-agent `allow` list.
 
@@ -56,9 +56,13 @@ Both scopes try `allow` first. If the preset cannot allow its own names, the plu
 
 ### Coexisting with the official `chat` preset
 
-DSH 0.3 ships its own chat mode: `packages/bundle/web-app/presets/chat.patch.yml` inserts the loader row `preset-chat` with preset id `chat`, and its plugins are `persona` (brand prefix, runtime context suppressed), `latest-reminder` (the date arrives as a user-role `<system-reminder>`), `tool-web` (search and fetch mounted when available) and `compaction-basic`. It targets imported DeepSeek account conversations but is selectable with an API key or a third-party model too — it just keeps the web tool set.
+We compared the built-in `preset-chat` (`id: chat`) in DSH [0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/bundle/web-app/presets/chat.patch.yml) and [0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/bundle/web-app/presets/chat.patch.yml). Both ship with DSH and use `compaction-basic`.
 
-`agent-preset-registry.register()` throws on a duplicate preset id, so since v0.6.0 this plugin uses loader row `preset-chat-mode`, preset id `chat-mode` and the display name `Chat Mode (lightweight+)`, and can be installed next to the official `chat`.
+- **Prompt and reminders.** The built-in `persona` supplies a complete identity prompt. The preset makes the working directory optional and suppresses optional context. On user input, `latest-reminder` adds the date, weekday, platform and language as a user-role `<system-reminder>`. This plugin uses an optional local date in selected tones instead. It does not mount that reminder or mark the host’s required working directory as optional.
+- **Web access.** The built-in native registry allows only `web_search` and `web_fetch`. The tools that `tool-web` actually offers depend on [provider readiness](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/web/tool-web/src/readiness.ts). This plugin hides both by default and offers them after `/web on`. Successful calls still require working providers and any necessary credentials.
+- **Controls and files.** Built-in Chat also mounts `command-compact` for manual `/compact`. The plugin keeps automatic compaction, adds five local command groups and provides `read_attachment` for current uploads. This comparison covers the presets, not every command or file feature the host might offer.
+
+Since v0.6.0, [the plugin patch](../cordis.patch.yml) has used `preset-chat-mode` / `chat-mode` to avoid a collision with `preset-chat` / `chat`. Select **Chat Mode (lightweight+)** in a new conversation. Older plugin sessions using `chat` do not migrate automatically.
 
 ## Thinking levels and temperature
 
@@ -68,17 +72,43 @@ Levels depend on the selected provider and model. When switching from `off`, the
 
 A request may carry `temperature` when its resolved effort is `off`, or when effort is `auto` or unset and the matching provider and model explicitly report no thinking support. All other cases and `/temp off` strip any existing temperature. `/temp auto` and tone changes update the plugin’s previous value while preserving a different value from another source.
 
+`/temp` clamps finite numbers to `0`–`1.5`. An out-of-range `temperature` in the settings file is ignored instead. `/tone web` aliases `/tone web-tone`. `/tone custom` trims surrounding whitespace but preserves internal line breaks and indentation.
+
 ## Search and usage
 
 `chat-mode` shares the isolated `chat-web` group with the `web` service. It uses `deepseek-official` search and `http` fetch by default. `webSearchProvider: "inherit"` uses the host’s root `web` service when available and falls back to the preset. `web_search` passes the current request’s provider as `llmProvider` to each query and stops issuing queries on cancellation.
 
 `/chat savings` counts each Chat Mode step once, using the final `usage` reported in `assistant/message`. Input is `inputTokens + cacheReadTokens + cacheWriteTokens` and output is `outputTokens`. It skips `totalTokens` and `reasoningTokens` to avoid double counting, and excludes interim stream counts and title generation. The counters reset when the host disposes of the session.
 
+Estimated savings = `savingsBaseline` × counted requests − cumulative input. The default of 35,967 comes from the historical Standard measurement below, **not built-in `chat`**. Calibrate it with a measurement from your own model and workspace. The count includes cached tokens but does not estimate cost.
+
 Search runs up to 10 distinct queries in order and keeps up to 10 unique sources per query. A batch shares a budget of 20,000 UTF-16 units for provider content, prioritizing complete citation URLs. A failed query does not discard successful results. Cancellation stops waiting immediately, although an upstream provider may keep processing.
+
+### First-turn input measurement
+
+We loaded v0.7.7 in an isolated Web profile using DSH `0.3.0-rc.4` bundled with Windows Desktop. All three runs used the same empty directory, `deepseek-official` / `deepseek-flash`, thinking `off`, a 64-token output cap and title generation disabled. Each fresh session received “用一句话打个招呼。” once, with no attachments. We ran `/web on` before the third greeting. No tools were called.
+
+| Preset | First-turn tool definitions | Temperature | Measured input tokens |
+| --- | --- | --- | ---: |
+| Built-in `chat` | `web_search`, `web_fetch` | Unset | 416 |
+| Plugin `web-tone` (default) | None | 1 | 109 |
+| Plugin `web-tone` + `/web on` | `web_search`, `web_fetch` | 1 | 453 |
+
+The model service reported zero cache reads and writes in all three runs. Compared with built-in `chat`, the default used 307 fewer input tokens (73.8% less), while Search used 37 more. Tool descriptions, prompts and host reminders all differ. Path length, model, history, files and settings can change the results. To reproduce, check the tools in `request/header` and final `usage` in `assistant/message`, not the estimate from `/chat savings`.
+
+**Historical example:** An [earlier measurement](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/blob/5b76b043bbfa077ce070a6353897581de16af19b/README.md) recorded 35,967 input tokens in Standard, 1,880 in the former `web-tone` and 1,842 in `empty`. Thinking was on in Standard and off in the plugin. The 94.8% difference in the README applies to that setup only, not the comparison above.
 
 ## Configuration
 
-`~/.dsh/chat-mode.json` (`$DSH_HOME/chat-mode.json`) overrides the row config in `cordis.patch.yml`. Priority: built-in defaults → row config → user file. A missing file means pure defaults; broken JSON or invalid values only produce warnings and never disable the mode.
+Settings apply in this order: built-in defaults, row config in `cordis.patch.yml`, then `~/.dsh/chat-mode.json` (or `$DSH_HOME/chat-mode.json` if set). If the user file is missing, row settings still apply. Unparseable files are ignored with a warning. Specify only the fields to override, for example:
+
+```json
+{
+  "promptMode": "web-tone",
+  "includeDate": false,
+  "webSearch": false
+}
+```
 
 | Option | Values | Default | Effect |
 | --- | --- | --- | --- |
@@ -89,7 +119,7 @@ Search runs up to 10 distinct queries in order and keeps up to 10 unique sources
 | `creativeTemperature` | `0`–`1.5` | `1.28` | Used by the `creative` tone while the temperature is `auto` |
 | `webSearch` | `true` / `false` | `false` | Allow web tools by default for new sessions |
 | `webSearchProvider` | `deepseek-official` / `inherit` | `deepseek-official` | Search channel of the isolated preset runtime; `inherit` uses the host's global `web` settings |
-| `savingsBaseline` | integer | `35967` | Standard input-token baseline used by `/chat savings` |
+| `savingsBaseline` | finite positive number | `35967` | Standard input-token baseline used by `/chat savings` |
 | `defaultThinking` | `off` / `follow-ui` | `off` | Turn thinking off on the first DeepSeek turn if no choice was made. `follow-ui` keeps the host selection |
 | `traceFile` | path or `null` | `null` | Opt-in diagnostics, see below |
 
@@ -107,14 +137,14 @@ Paths beginning with `~/` or `~\` expand to the user's home directory. Other rel
 { "traceFile": "~/.dsh/chat-mode-trace.jsonl" }
 ```
 
-Each line is a JSON object. `agent/inbox/claimed` records the first-turn default decision (the event is absent on `0.2.2-rc.1`), `agent/request` logs the resolved route, effort and temperature, and `llm/usage` records final input and output counts. Message bodies and system-prompt text are never recorded.
+Each JSON line records a diagnostic event. `agent/inbox/claimed` records the default effort decision (absent on `0.2.2-rc.1`), `agent/request` logs the route, effort and temperature, and `llm/usage` records final input and output counts. The plugin does not deliberately log message bodies or prompt text. Review and redact session IDs, model selections, tool names and configuration paths before sharing traces.
 
 Check `request/header` in the session log for the model, tools and controls, and `system/message` for the system prompt.
 
 ### About the defaults
 
 - `defaultThinking: off` applies to the first turn of a session with no recorded reasoning level, and only on DeepSeek routes; restored or continued sessions keep their recorded level, and a level you pick in the UI later wins.
-- Tone, temperature and web overrides live in memory. `/chat save` writes the tone, custom prompt, web setting and any explicit temperature choice. The host stores thinking effort with the selected model.
+- Tone, temperature and Search overrides live in memory. `/chat save` writes the tone, custom prompt and web setting. An explicit temperature saves a number, `/temp off` saves `null` and `/temp auto` leaves any saved temperature untouched. In automatic mode, `creative` uses `creativeTemperature`. The host manages the thinking level separately.
 
 ## Composer buttons and motion
 
@@ -137,37 +167,39 @@ DSH's settings forms only cover volatile fields of active, uniquely addressable 
 
 ## Attachments and images
 
-`agent/pre-step` replaces file blocks on the current user message with readable text. `read_attachment` only accepts an `attachment_id` allowed for that message. It cannot take a filesystem path. The next text-only message clears the attachment list independently of web access or host tools.
+A `file` block with a valid `attachmentId` on the current user message enables `read_attachment` even for a short file. `agent/pre-step` replaces file blocks with text previews or unsupported-format notices. The tool accepts only an `attachment_id` on the current list, never a filesystem path. The next text-only message clears the list without changing Search.
 
 The loader checks for cancellation between reads of at most 1 MiB. Inline text and paged reads both recheck the current message's attachment list before returning. A new upload invalidates pending results even when its file ID is unchanged.
 
 | Kind | Handling |
 | --- | --- |
-| Image | The host and model process the original image block |
+| Native image block | Handled by the host and a vision-capable model without adding the attachment tool. Upload pictures as images rather than documents |
 | Text, source code, CSV, etc. | The first 8,192 UTF-16 code units are inlined. Further reads take `offset` and `limit`, up to 32,768 code units at a time |
 | DOCX | Read paragraphs and table text from `word/document.xml` with an 8 MiB decompression cap, then use the same paging rules |
-| PDF, legacy `.doc` or other binaries | No text extraction. Convert the file, send a screenshot or use Standard |
+| PDF, legacy `.doc`, Excel / PowerPoint documents, archives and similar files | No text extraction. Convert the file, send a screenshot or use Standard |
 | Files over 32 MiB | Skipped. Split the upload or use Standard |
 
 Text supports UTF-8 and BOM-marked UTF-16 (LE or BE). Offsets are zero-based UTF-16 units. Page boundaries adjust to keep surrogate pairs together. Use the exact `offset` from the previous page; the final page has no continuation hint. The 8 MiB DOCX limit also applies to uncompressed document parts. Oversized parts are not returned as partial documents.
 
 DOCX extraction reads only the main document. For common tracked edits, it keeps inserted and moved-to text and skips deleted and moved-from runs. It reads stored field results without copying or evaluating field instructions. Rows use line breaks and columns use tabs. This is plain text extraction, not a Word renderer or a redaction tool.
 
-Extracted text can appear in the conversation bubble and be available for follow-up questions. The plugin leaves prior messages unchanged.
+Inline previews go to the model and may appear in the conversation bubble or remain in history. Expiring tool access does not delete text already sent. The plugin does not rewrite earlier messages.
 
 ## Known limits
 
-- Content other plugins inject as **user messages** (workspace reminders, memory blocks) is outside this plugin's system-prompt scope and still appears; without such plugins it does not.
+- Required host context and user-role messages injected by other plugins (such as memory reminders) are separate from the system prompt. Neither `empty` nor `includeDate: false` removes them.
 - Thinking being off by default is this plugin's choice, not a DSH limitation; set `defaultThinking: follow-ui` to follow the adapter default.
-- The `empty` tone still triggers one small session-title request on the first message (DSH behaviour, ~64 max tokens), independent of this mode.
+- Even in `empty`, the host may request a session title separately. Host settings determine whether this runs and how much output it allows.
 - A DSH build that composes the preset roster is required: the desktop/web UI works; `dsh headless` does not compose presets and cannot use it.
 
 ## Development
 
 ```sh
-pnpm install
+pnpm install --frozen-lockfile
 pnpm run typecheck   # tsc --noEmit + checkJs
 pnpm test            # node:test
 ```
 
-Re-mount after changes: `dsh plugin --profile <name> add /absolute/path/to/dsh-plugin-chat-mode`. Re-installing the same path in the desktop app asks for a restart; installing from a fresh directory reloads the running app.
+The host loads `src/index.js` directly and the client is a classic script. No build step is required. Both `dependencies` and `peerDependencies` are empty. Type checking and tests use development dependencies only.
+
+Install from the default branch with `dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode` or link a local directory with `dsh plugin --profile desktop add /absolute/path/to/dsh-plugin-chat-mode`. Replace the profile name and path as needed. Fully restart the desktop app after editing the client.
