@@ -1,17 +1,16 @@
 /**
- * dsh-plugin-chat-mode — a minimal, tool-free chat preset host plugin.
+ * dsh-plugin-chat-mode — a minimal chat preset with optional tools.
  *
  * The preset row in `cordis.patch.yml` decides what the agent *has*: no tool
  * rows and no workflow rows. This plugin decides what the request *looks like*:
  *
  * 1. one complete system-prompt section (so nothing inherited leaks in), whose
  *    text follows the session's tone; runtime context stays suppressed;
- * 2. no tools at all — inherited global tools from other plugins are restricted
- *    away for this agent, because a preset cannot unregister them. The two web
- *    tools are registered here and only appear after `/web on`;
+ * 2. no tools by default. Only the two web tools after `/web on` and an
+ *    attachment reader for the current upload can appear;
  * 3. a temperature for non-thinking turns only — thinking requests keep the
  *    provider default because the provider rejects a conflicting temperature;
- * 4. local slash commands (`/chat`, `/tone`, `/temp`, `/web`) that cost zero
+ * 4. local slash commands (`/chat`, `/tone`, `/temp`, `/think`, `/web`) that cost zero
  *    tokens, plus per-session usage accumulation for `/chat savings`.
  *
  * @module dsh-plugin-chat-mode
@@ -148,8 +147,8 @@ export function apply(ctx, config = {}) {
 
   // A complete section becomes the only section in the assembly, which drops
   // the harness identity and every engineering/workflow prompt. Its text is a
-  // function of the *calling agent*, so /tone changes one session only, and the
-  // runtime-context suppressor removes OS, git, cwd and file-tree facts.
+  // function of the calling agent, so /tone changes one session only. Treat
+  // user text as literal even when it contains DSH's {{variable}} syntax.
   ctx.effect(() => ctx.systemPrompt.section({
     name: SECTION_NAME,
     order: 0,
@@ -168,7 +167,28 @@ export function apply(ctx, config = {}) {
       return prompt
     },
     complete: true,
+    interpolate: false,
   }), 'chat-mode.prompt')
+  // The host refreshes required entries even when context is suppressed.
+  // Shadow just its directory entry in this preset, leaving cwd validation
+  // and other required providers alone. Older hosts may lack this API.
+  const prompt = ctx.systemPrompt
+  if (typeof prompt.context === 'function' && typeof prompt.getContextOrder === 'function') {
+    try {
+      const order = prompt.getContextOrder('WORKING_DIRECTORY')
+      if (Number.isFinite(order)) {
+        ctx.effect(() => prompt.context({
+          name: 'working-directory:current',
+          order,
+          required: false,
+          interpolate: false,
+          text: '',
+        }), 'chat-mode.working-directory')
+      }
+    } catch (error) {
+      warn(`could not override working-directory:current: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
   ctx.effect(() => ctx.systemPrompt.suppressRuntimeContext(), 'chat-mode.runtime-context')
 
   // 0.2.2-rc.5 takes `register(definition, { when })`. 0.2.2-rc.1 and 0.3.0

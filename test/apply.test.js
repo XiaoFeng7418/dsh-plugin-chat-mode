@@ -23,8 +23,9 @@ after(() => {
  *
  * @param {Record<string, unknown>} [config]
  * @param {{ attachments?: { fileHostPath: () => string }, setRoot?: (root: any) => void, traceFile?: string, presetNames?: string[], rejectPresetAllow?: boolean, rejectPresetBatch?: boolean, presetDefinitionsThrows?: boolean, presetGetAllOnly?: boolean, presetGetAllThrows?: boolean, presetGetAllNames?: string[], presetOwnNamesUnknown?: boolean }} [extra]
+ * @param {{ context?: (entry: any) => () => void, getContextOrder?: (name: string) => number | undefined }} [contextApi]
  */
-function harness(config = {}, extra = {}) {
+function harness(config = {}, extra = {}, contextApi = {}) {
   /** @type {Array<any>} */
   const sections = []
   /** @type {Map<string, any>} */
@@ -37,13 +38,16 @@ function harness(config = {}, extra = {}) {
   const registeredTools = []
   /** @type {Array<() => void>} */
   const cleanups = []
+  /** @type {string[]} */
+  const warnings = []
   let suppressed = 0
   process.env.DSH_HOME = mkdtempSync(join(testRoot, 'home-'))
   const presetNames = extra.presetNames ?? []
   const ctx = {
     get: key => key === 'attachments' ? extra.attachments : undefined,
-    logger: { warn() {} },
+    logger: { warn(message) { warnings.push(message) } },
     systemPrompt: {
+      ...contextApi,
       section(section) {
         sections.push(section)
         return () => {}
@@ -117,7 +121,7 @@ function harness(config = {}, extra = {}) {
     return entry.handler({ agent, rawInput })
   }
   return {
-    sections, listeners, presetRestrictions, commands, registeredTools, run, suppressed: () => suppressed,
+    sections, listeners, presetRestrictions, commands, registeredTools, run, warnings, suppressed: () => suppressed,
     dispose: () => { for (const cleanup of cleanups.reverse()) cleanup() },
   }
 }
@@ -213,6 +217,57 @@ test('registers one complete tone section with an agent-aware text function', ()
   assert.equal(typeof sections[0].text, 'function')
   assert.equal(sectionText(sections, fakeAgent().agent), dated(WEB_TONE_PROMPT))
   assert.equal(suppressed(), 1)
+})
+
+test('Chat makes only the working directory optional and releases its override on unload', () => {
+  const scoped = new Map()
+  const h = harness({}, {}, {
+    getContextOrder: name => name === 'WORKING_DIRECTORY' ? 42 : undefined,
+    context(entry) {
+      scoped.set(entry.name, entry)
+      return () => { scoped.delete(entry.name) }
+    },
+  })
+  assert.equal(h.suppressed(), 1)
+  assert.deepEqual([...scoped.keys()], ['working-directory:current'])
+  const directory = scoped.get('working-directory:current')
+  assert.equal(directory.order, 42)
+  assert.equal(directory.required, false)
+  assert.equal(directory.text, '')
+  h.dispose()
+  assert.equal(scoped.size, 0)
+})
+
+test('hosts without a directory order keep the usual runtime suppression', () => {
+  const context = () => assert.fail('cannot register without a valid order')
+  for (const api of [{}, { context }, { context, getContextOrder: () => undefined }, { context, getContextOrder: () => NaN }]) {
+    const h = harness({}, {}, api)
+    assert.equal(h.suppressed(), 1)
+    assert.deepEqual(h.warnings, [])
+    h.dispose()
+  }
+})
+
+test('a conflicting directory registration warns and leaves ordinary chat suppression active', () => {
+  const h = harness({}, {}, {
+    getContextOrder: () => 100,
+    context() { throw new Error('already registered') },
+  })
+  assert.ok(h.warnings.some(message => message.includes('working-directory:current')))
+  assert.equal(h.suppressed(), 1)
+  assert.equal(sectionText(h.sections, fakeAgent().agent), dated(WEB_TONE_PROMPT))
+})
+
+test('custom tone placeholders are literal text even when they look like host variables', () => {
+  const h = harness()
+  const agent = fakeAgent().agent
+  const prompt = 'Keep {{model}}, {{example}} and {{示例}} as written.'
+  h.run('tone', agent, 'custom ' + prompt)
+  assert.equal(sectionText(h.sections, agent), prompt)
+  assert.equal(h.sections[0].interpolate, false)
+  const configured = harness({ promptMode: 'custom', customPrompt: prompt })
+  assert.equal(sectionText(configured.sections, fakeAgent().agent), prompt)
+  assert.equal(configured.sections[0].interpolate, false)
 })
 
 test('an empty prompt mode still registers the complete section with empty text', () => {
@@ -571,9 +626,13 @@ test('/think strips a temperature the harness persisted in the request header', 
 })
 
 test('the client-only patch row is a no-op in the host plane', () => {
-  const h = harness({ clientOnly: true }, { presetNames: ['bash', 'list_agents'] })
-  apply(h.ctx, { clientOnly: true })
+  const h = harness({ clientOnly: true }, { presetNames: ['bash', 'list_agents'] }, {
+    getContextOrder: () => 100,
+    context() { return assert.fail('the root row must not register a directory override') },
+  })
 
+  assert.equal(h.suppressed(), 0)
+  assert.deepEqual(h.warnings, [])
   assert.equal(h.sections.length, 0, 'no prompt section is registered twice')
   assert.equal(h.listeners.size, 0, 'no agent listener is added by the client row')
   assert.equal(h.commands.length, 0, 'commands stay owned by the preset row')

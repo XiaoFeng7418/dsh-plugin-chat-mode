@@ -31,13 +31,13 @@
 
 **适配范围**：`>=0.2.2-rc.1 <0.4.0-0`（含 DSH Go、`0.2.2-rc.5` 和 0.3 系列），另支持 `0.4.0-alpha.1`。
 
-打开 **插件 → 添加插件**，粘贴 [v0.7.7](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.7) 的安装地址：
+打开 **插件 → 添加插件**，粘贴 [v0.7.8](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.8) 的安装地址：
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.7
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.8
 ```
 
-完全退出 DSH（含系统托盘）并重启，新建会话，选择 **Chat Mode（轻量增强）**。从 v0.5.0 或更早版本升级时，旧 `chat` 会话不会自动迁移。
+完全退出 DSH（含系统托盘）并重启，**新建会话**，选择 **Chat Mode（轻量增强）**。旧会话里的工作目录可能随历史再次发送。从 v0.5.0 或更早版本升级时，旧 `chat` 会话不会自动迁移。
 
 <details>
 <summary>CLI 安装与 DSH Go（安卓）</summary>
@@ -45,8 +45,8 @@ github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.7
 桌面端也可任选一条命令安装，其他配置请替换 `desktop`：
 
 ```sh
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.7
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.7/dsh-plugin-chat-mode-0.7.7.tgz
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.8
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.8/dsh-plugin-chat-mode-0.7.8.tgz
 ```
 
 DSH Go 请先在侧栏切换到**网页界面**，通过 **插件 → +** 添加上面的 GitHub 地址并启用。原生界面不列出预设。
@@ -77,13 +77,13 @@ DSH Go 请先在侧栏切换到**网页界面**，通过 **插件 → +** 添加
 
 ## 能减少多少输入？
 
-在 DSH `0.3.0-rc.4` 上选择 `deepseek-flash`，关闭思考。分别新建三个会话，发送同一句「用一句话打个招呼。」。首轮输入量如下：
+用 DSH `0.3.0-rc.4` 和 `deepseek-flash` 测试 v0.7.8。关闭思考，分别新建三个会话，发送同一句「用一句话打个招呼。」
 
 | 内置 `chat`（两项联网工具可用） | 插件默认 | 插件 `/web on` |
 | ---: | ---: | ---: |
-| 416 tokens | **109 tokens** | 453 tokens |
+| 416 tokens | **58 tokens** | 402 tokens |
 
-这次插件默认配置比内置 `chat` 少 **73.8%**，开启搜索则多 37 个 Token。三次都没有执行搜索。实际差异取决于模型、历史、工具和宿主上下文。[测试方法与统计口径](docs/TECHNICAL.md#首轮输入实测)
+本次首轮输入包含缓存读取。插件默认比内置 `chat` 少 **86.1%**，开启搜索后少 14 个 Token。三次都没有调用工具。实际差异取决于模型、历史、工具和宿主上下文。[测试方法与统计口径](docs/TECHNICAL.md#首轮输入实测)
 
 <details>
 <summary>历史对照：Standard 与旧版插件（不是内置 chat）</summary>
@@ -100,7 +100,7 @@ DSH Go 请先在侧栏切换到**网页界面**，通过 **插件 → +** 添加
 
 常用设置可用 `/chat save` 保存。关闭日期前缀等选项请编辑 `~/.dsh/chat-mode.json`（设置了 `DSH_HOME` 时为 `$DSH_HOME/chat-mode.json`），重启后生效。见[完整配置](docs/TECHNICAL.md#配置)。
 
-**隐私提示**：精简提示不等于隐藏所有环境信息。DSH 仍可能把当前工作目录发给模型；上传文件的文本也会进入对话。[了解上下文范围](docs/TECHNICAL.md#工作原理)
+在 `0.3.0-rc.4` 和 `0.4.0-alpha.1` 上，v0.7.8 不再自动附带当前工作目录。手动切换目录的记录、历史消息和附件正文仍可能包含路径。[了解上下文范围](docs/TECHNICAL.md#工作原理)
 
 开发环境：Node.js 20+ 和 pnpm。`pnpm install --frozen-lockfile` → `pnpm run typecheck` → `pnpm test`。用户安装无需构建。
 

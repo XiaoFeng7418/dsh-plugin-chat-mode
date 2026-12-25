@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.8]
+
+### Fixed
+
+- Omit the automatic working directory snapshot in Chat Mode on hosts with
+  scoped context support. Keep directory validation, other required context
+  and other presets intact. Start a new conversation after updating to avoid
+  resending paths saved in earlier messages or summaries.
+- Treat double braces in `/tone custom` and `customPrompt` as literal text.
+  DSH no longer substitutes `{{model}}` or rejects unknown placeholders.
+- Clarify that `/tone empty` adds no prompt text. The adapter decides
+  whether to omit the system field.
+
 ## [0.7.7]
 
 ### Fixed
@@ -441,6 +454,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Initial release: a `Chat` preset with no tool rows, a short tone prompt, no
   environment snapshot and a `temperature` of 1.
 
+[0.7.8]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.4...v0.7.5

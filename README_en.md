@@ -31,13 +31,13 @@ Choose the built-in `chat` preset to start chatting without installing anything.
 
 **Compatibility:** `>=0.2.2-rc.1 <0.4.0-0` (including DSH Go, `0.2.2-rc.5` and the 0.3 series) plus `0.4.0-alpha.1`.
 
-Open **Plugins → Add plugin** and paste the [v0.7.7](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.7) address:
+Open **Plugins → Add plugin** and paste the [v0.7.8](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.8) address:
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.7
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.8
 ```
 
-Quit DSH completely, including the system tray, and restart it. Start a conversation and select **Chat Mode (lightweight+)**. Sessions created with the old `chat` preset in v0.5.0 or earlier do not migrate automatically.
+Quit DSH completely, including the system tray, and restart it. Start a **new conversation** and select **Chat Mode (lightweight+)**. Existing sessions can resend working directory paths stored in their history. Sessions created with the old `chat` preset in v0.5.0 or earlier do not migrate automatically.
 
 <details>
 <summary>CLI installation and DSH Go on Android</summary>
@@ -45,8 +45,8 @@ Quit DSH completely, including the system tray, and restart it. Start a conversa
 On Desktop, run either command. Replace `desktop` if you use another profile:
 
 ```sh
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.7
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.7/dsh-plugin-chat-mode-0.7.7.tgz
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.8
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.8/dsh-plugin-chat-mode-0.7.8.tgz
 ```
 
 On DSH Go, switch to the **web interface** from the sidebar. Under **Plugins → +**, add the GitHub address above and enable the plugin. The native interface does not list presets.
@@ -77,13 +77,13 @@ DSH handles these controls locally. **The commands themselves use zero model tok
 
 ## How much input does it save?
 
-We sent the same greeting request, “用一句话打个招呼。” (Say hello in one sentence), in three fresh sessions on DSH `0.3.0-rc.4` with `deepseek-flash` and thinking off. The model reported these first-turn input counts:
+We tested v0.7.8 on DSH `0.3.0-rc.4` with `deepseek-flash` and thinking off. Each of three fresh sessions received “用一句话打个招呼。” (Say hello in one sentence). The table includes cache reads in the first-turn input.
 
 | Built-in `chat` (both web tools available) | Plugin default | Plugin with `/web on` |
 | ---: | ---: | ---: |
-| 416 tokens | **109 tokens** | 453 tokens |
+| 416 tokens | **58 tokens** | 402 tokens |
 
-The default used **73.8% less** input than built-in `chat` in this sample. With Search enabled, it used 37 more tokens. No search ran. Results vary with the model, history, tools and host context. [Method and accounting](docs/TECHNICAL_en.md#first-turn-input-measurement)
+The default used **86.1% fewer** input tokens than built-in `chat` in this sample. With Search enabled, it used 14 fewer tokens. No tools ran. Results vary with the model, history, tools and host context. [Method and accounting](docs/TECHNICAL_en.md#first-turn-input-measurement)
 
 <details>
 <summary>Historical comparison: Standard vs. an earlier plugin release (not built-in chat)</summary>
@@ -100,7 +100,7 @@ On a desktop with many plugins, the first turn used 35,967 tokens in Standard an
 
 Use `/chat save` for common settings. For options like the date prefix, edit `~/.dsh/chat-mode.json` (or `$DSH_HOME/chat-mode.json` if set) and restart DSH. See [all options](docs/TECHNICAL_en.md#configuration).
 
-**Privacy:** A shorter prompt does not hide all environment details. DSH may still send your working directory to the model. Extracted file text also enters the conversation. [What enters the request](docs/TECHNICAL_en.md#how-it-works)
+On `0.3.0-rc.4` and `0.4.0-alpha.1`, v0.7.8 omits the automatic working directory snapshot. Directory changes, conversation history and uploaded text can still include paths. [What enters the request](docs/TECHNICAL_en.md#how-it-works)
 
 For development, use Node.js 20+ and pnpm: `pnpm install --frozen-lockfile` → `pnpm run typecheck` → `pnpm test`. Users do not need a build step.
 

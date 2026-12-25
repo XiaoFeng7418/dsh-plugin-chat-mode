@@ -8,7 +8,8 @@ For readers who want the implementation details, want to explain a difference, o
 
 - The **preset** comes from `preset-chat-mode` (`config.id: chat-mode`) in `cordis.patch.yml`. It skips the usual work tools. The plugin exposes web and attachment tools based on the session and the current message.
 - **System prompt.** The `chat-mode` row registers a `complete: true` section that replaces the other system sections. Its `text` reads the session tone from `context.agent` instead of appending engineering rules and the default identity.
-- **Environment details.** `suppressRuntimeContext()` disables **optional** context. The host can still send `required` context as a user message. Both plugin runs in the isolated rc.4 Web profile included `working-directory:current` (the current working directory). A shorter prompt does not anonymize paths.
+- **Working directory** · `suppressRuntimeContext()` removes only optional entries. In v0.7.8, Chat Mode marks `working-directory:current` as optional within its preset. Both initial assembly and the refresh before sending omit the directory snapshot. The host still validates the directory. Other required entries and presets keep their original behavior. Hosts without the necessary APIs or with conflicting registrations may still send the directory.
+- **Paths in history** · The plugin leaves existing messages and summaries intact. When we resumed a v0.7.7 session after upgrading, DSH marked the old snapshot as obsolete but still sent its text. Start a new session to avoid resending old paths. Directory change notifications, pasted paths and uploaded text can also appear in requests.
 - **Tool filtering** uses `tools.restrict` at both preset and agent scope. When Search or attachments change, the plugin releases the old agent restriction before applying the new one so the lists do not intersect. Switching away from Chat Mode, disposing of the agent or unloading the plugin releases the corresponding restrictions.
 - **Temperature** follows the effort already resolved for this request in `agent/request`. Selecting the next model does not affect the current request. The plugin leaves `provider`, `model` and `reasoningEffort` unchanged.
 - **Compaction.** The preset uses `compaction-basic` to compact under context pressure without adding tool definitions to ordinary turns.
@@ -35,13 +36,13 @@ This example shows a first DeepSeek turn with empty history. Fields vary by mode
 
 The manifest declares `engines.dsh` as `>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1`. The marketplace and loader include prereleases when matching. The first range preserves DSH Go and 0.3 support; the second admits only the tested 0.4 preview. The v0.7.6 upper bound made alpha.1 skip the bundle before loading it. Update the plugin rather than granting an exemption.
 
-**Functional check, not a token measurement.** We tested the `0.3.0-rc.4` runtime bundled with Windows Desktop and `0.4.0-alpha.1` from npm in separate Web profiles. Both hosts dispatched search, fetch and attachment paging with a synthetic model and simulated web responses. The third turn included a PNG, a UTF-16 CSV and a DOCX with tracked changes.
+**Functional checks** · We loaded v0.7.8 in separate Web profiles using `0.3.0-rc.4` bundled with Windows Desktop and `0.4.0-alpha.1` from npm. Both hosts dispatched search, fetch and long text file paging with a synthetic model and simulated web responses. All five requests in each new Chat Mode session omitted the directory snapshot. Standard still included it and built-in `chat` still omitted it.
 
 | Request | Tools | Names |
 | --- | ---: | --- |
 | Plain chat | 0 | None |
 | Search on | 2 | `web_search`, `web_fetch` |
-| Search on with an image and files | 3 | `web_search`, `web_fetch`, `read_attachment` |
+| Search on with a long text file | 3 | `web_search`, `web_fetch`, `read_attachment` |
 | Next text-only turn with Search off | 0 | None |
 
 The table counts tool definitions visible to the model, not tool calls. File access lasts until the next user message. Leaving Search on keeps the two web tools on the next text-only turn.
@@ -58,7 +59,7 @@ Both scopes try `allow` first. If the preset cannot allow its own names, the plu
 
 We compared the built-in `preset-chat` (`id: chat`) in DSH [0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/bundle/web-app/presets/chat.patch.yml) and [0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/bundle/web-app/presets/chat.patch.yml). Both ship with DSH and use `compaction-basic`.
 
-- **Prompt and reminders.** The built-in `persona` supplies a complete identity prompt. The preset makes the working directory optional and suppresses optional context. On user input, `latest-reminder` adds the date, weekday, platform and language as a user-role `<system-reminder>`. This plugin uses an optional local date in selected tones instead. It does not mount that reminder or mark the host’s required working directory as optional.
+- **Prompt and reminders** · Both presets make the working directory optional and suppress optional context. The built-in `persona` supplies a complete identity prompt. On user input, `latest-reminder` adds the date, weekday, platform and language as a user-role `<system-reminder>`. This plugin adds an optional local date in selected tones and skips that reminder.
 - **Web access.** The built-in native registry allows only `web_search` and `web_fetch`. The tools that `tool-web` actually offers depend on [provider readiness](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/web/tool-web/src/readiness.ts). This plugin hides both by default and offers them after `/web on`. Successful calls still require working providers and any necessary credentials.
 - **Controls and files.** Built-in Chat also mounts `command-compact` for manual `/compact`. The plugin keeps automatic compaction, adds five local command groups and provides `read_attachment` for current uploads. This comparison covers the presets, not every command or file feature the host might offer.
 
@@ -72,7 +73,7 @@ Levels depend on the selected provider and model. When switching from `off`, the
 
 A request may carry `temperature` when its resolved effort is `off`, or when effort is `auto` or unset and the matching provider and model explicitly report no thinking support. All other cases and `/temp off` strip any existing temperature. `/temp auto` and tone changes update the plugin’s previous value while preserving a different value from another source.
 
-`/temp` clamps finite numbers to `0`–`1.5`. An out-of-range `temperature` in the settings file is ignored instead. `/tone web` aliases `/tone web-tone`. `/tone custom` trims surrounding whitespace but preserves internal line breaks and indentation.
+`/temp` clamps finite numbers to `0`–`1.5`. An out-of-range `temperature` in the settings file is ignored instead. `/tone web` aliases `/tone web-tone`. `/tone custom` trims surrounding whitespace but preserves internal line breaks and indentation. In v0.7.8 the prompt section sets `interpolate: false`. Both `/tone custom` and `customPrompt` keep `{{model}}` and `{{示例}}` as literal text. DSH neither expands them nor raises an unknown variable error.
 
 ## Search and usage
 
@@ -86,15 +87,17 @@ Search runs up to 10 distinct queries in order and keeps up to 10 unique sources
 
 ### First-turn input measurement
 
-We loaded v0.7.7 in an isolated Web profile using DSH `0.3.0-rc.4` bundled with Windows Desktop. All three runs used the same empty directory, `deepseek-official` / `deepseek-flash`, thinking `off`, a 64-token output cap and title generation disabled. Each fresh session received “用一句话打个招呼。” once, with no attachments. We ran `/web on` before the third greeting. No tools were called.
+We loaded v0.7.8 in an isolated Web profile using DSH `0.3.0-rc.4` bundled with Windows Desktop. All three runs used the same empty directory, `deepseek-official` / `deepseek-flash`, thinking `off`, a 64-token output cap and title generation disabled. Each fresh session received “用一句话打个招呼。” once, with no attachments. We ran `/web on` before the third greeting. No tools were called.
 
 | Preset | First-turn tool definitions | Temperature | Measured input tokens |
 | --- | --- | --- | ---: |
 | Built-in `chat` | `web_search`, `web_fetch` | Unset | 416 |
-| Plugin `web-tone` (default) | None | 1 | 109 |
-| Plugin `web-tone` + `/web on` | `web_search`, `web_fetch` | 1 | 453 |
+| Plugin `web-tone` (default) | None | 1 | 58 |
+| Plugin `web-tone` + `/web on` | `web_search`, `web_fetch` | 1 | 402 |
 
-The model service reported zero cache reads and writes in all three runs. Compared with built-in `chat`, the default used 307 fewer input tokens (73.8% less), while Search used 37 more. Tool descriptions, prompts and host reminders all differ. Path length, model, history, files and settings can change the results. To reproduce, check the tools in `request/header` and final `usage` in `assistant/message`, not the estimate from `/chat savings`.
+Built-in `chat` used 160 uncached input tokens and read 256 from cache, for 416 in total. The two plugin runs had zero cache reads and writes. Compared with built-in `chat`, the default used 358 fewer input tokens (86.1% less), while Search used 14 fewer. Tool descriptions, prompts and host reminders all differ. To reproduce, check the tools in `request/header` and final `usage` in `assistant/message`. The `/chat savings` estimate uses Standard as its baseline.
+
+[The previous v0.7.7 measurement](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/blob/383e37623704b71f9ac8135342b7b5de17df1f58/docs/TECHNICAL_en.md#first-turn-input-measurement) recorded 416, 109 and 453 input tokens respectively. The plugin default used 73.8% less input than built-in `chat` then. Both plugin runs used 51 fewer tokens this time. The earlier version included a directory snapshot, so the difference depends on path length. Both measurements describe individual first turns.
 
 **Historical example:** An [earlier measurement](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/blob/5b76b043bbfa077ce070a6353897581de16af19b/README.md) recorded 35,967 input tokens in Standard, 1,880 in the former `web-tone` and 1,842 in `empty`. Thinking was on in Standard and off in the plugin. The 94.8% difference in the README applies to that setup only, not the comparison above.
 

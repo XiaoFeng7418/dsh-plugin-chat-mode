@@ -8,7 +8,8 @@
 
 - **预设与工具**：`cordis.patch.yml` 插入 `preset-chat-mode` 行（`config.id: chat-mode`）。它不挂载常规工作工具。`chat-mode` 插件按会话和当前消息决定是否提供联网与附件工具。
 - **系统提示**：`chat-mode` 通过 `complete: true` 替换其他系统提示段。`text` 从 `context.agent` 读取会话语气，不再拼接工程规则和默认身份段。
-- **环境信息**：`suppressRuntimeContext()` 关闭的是**可选**上下文。宿主标为 `required` 的信息仍可作为用户消息进入请求。在 rc.4 的独立 Web 配置中，本插件两组首轮请求都带有 `working-directory:current`（当前工作目录）。不要把精简提示词当成路径脱敏。
+- **工作目录**　`suppressRuntimeContext()` 只关闭可选上下文。v0.7.8 在 `chat-mode` 预设内将 `working-directory:current` 注册为可选项，首次组装和发送前刷新时都不再自动附带目录。宿主照常校验目录，其他必需上下文与其他预设不受影响。旧宿主缺少相应接口或同名注册冲突时，沿用原有行为，仍可能发送目录。
+- **历史与路径**　插件不会改写历史消息或压缩摘要。用 v0.7.7 创建会话再升级续聊时，宿主虽然标记旧快照失效，仍会把原文发给模型。要避免重发旧路径，请新建会话。主动切换目录的通知、手动输入的路径以及附件内容仍可能进入请求。
 - **工具过滤**在预设和智能体两层调用 `tools.restrict`。搜索或附件状态变化时，先释放旧限制再设置新名单，避免多次限制取交集。切换到其他预设、销毁智能体或卸载插件时释放相应限制。
 - **温度**由 `agent/request` 按本次请求已确定的 `reasoningEffort` 处理。切换下一轮模型不会改变当前请求。插件不改写 `provider`、`model` 或 `reasoningEffort`。
 - **压缩**：预设挂载 `compaction-basic`，在上下文压力下自动压缩，不为普通对话添加工具定义。
@@ -35,13 +36,13 @@
 
 `engines.dsh` 为 `>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1`。市集和宿主判断时包含预发布版。前一段保留 DSH Go 和 0.3 系列，后一段只放行已验证的 0.4 预览版。v0.7.6 的上限会让 alpha.1 在加载插件前跳过整个预设；升级插件即可，不需要版本豁免。
 
-**功能验证（非 Token 测量）**：在 Windows 桌面端自带的 `0.3.0-rc.4` 和 npm 的 `0.4.0-alpha.1` 上分别使用独立 Web 配置复测。两版均通过宿主调用了搜索、抓取和附件翻页工具；模型与联网结果由测试程序模拟。第三轮同时上传 PNG、UTF-16 CSV 和带修订的 DOCX。
+**功能验证**　在 Windows 桌面端自带的 `0.3.0-rc.4` 和 npm 的 `0.4.0-alpha.1` 上分别用独立 Web 配置加载 v0.7.8。两版都用合成模型和模拟联网结果，由宿主实际调度搜索、抓取与长文本附件翻页。新建插件会话的五次请求均无目录快照，切到 Standard 后仍能看到目录，内置 `chat` 保持原样。
 
 | 请求 | 工具数 | 工具名 |
 | --- | ---: | --- |
 | 普通对话 | 0 | 无 |
 | 开启智能搜索 | 2 | `web_search`、`web_fetch` |
-| 保持搜索开启，附加图片与文件 | 3 | `web_search`、`web_fetch`、`read_attachment` |
+| 保持搜索开启，上传长文本文件 | 3 | `web_search`、`web_fetch`、`read_attachment` |
 | 关闭搜索，下一轮只发文字 | 0 | 无 |
 
 表中统计的是模型可见的工具定义，不是实际调用次数。文件读取权限只保留到下一条用户消息；若搜索保持开启，下一轮纯文本仍有两个联网工具。
@@ -58,7 +59,7 @@
 
 对照 DSH [0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/bundle/web-app/presets/chat.patch.yml) 与 [0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/bundle/web-app/presets/chat.patch.yml) 的内置 `preset-chat`（`id: chat`），两版都免安装，且都使用 `compaction-basic`。区别在于：
 
-- **提示与提醒**：官方 `persona` 使用完整身份提示，把工作目录设为可选并关闭可选环境上下文。`latest-reminder` 在收到用户输入时通过用户角色的 `<system-reminder>` 补充日期、星期、平台和语言。本插件按语气添加可选的本地日期，不挂载该提醒组件，也不把宿主要求的工作目录改为可选。
+- **提示与提醒**　两个预设都将工作目录设为可选并关闭可选环境上下文。官方 `persona` 使用完整身份提示，`latest-reminder` 在收到用户输入时通过用户角色的 `<system-reminder>` 补充日期、星期、平台和语言。本插件按语气添加可选的本地日期，不挂载该提醒组件。
 - **联网**：官方原生工具注册表仅允许 `web_search` 和 `web_fetch`，`tool-web` [按服务就绪状态](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/web/tool-web/src/readiness.ts)决定实际提供哪些工具。插件默认关闭两者，`/web on` 后才放行；能否成功调用还取决于服务和凭据。
 - **控制与附件**：内置预设另挂载 `command-compact`，提供手动 `/compact`。插件保留自动压缩，提供自己的五组本地命令和仅针对当前上传文件的 `read_attachment`。这不是对宿主其他命令或附件能力的限制。
 
@@ -72,7 +73,7 @@
 
 仅当本次请求的档位为 `off`，或档位为 `auto`／未指定且同一路由的模型明确不支持思考时，才允许发送 `temperature`。其他情况和 `/temp off` 都会移除已有温度。`/temp auto` 和切换语气会更新插件上次写入的值，保留其他来源设置的不同值。
 
-`/temp` 的有限数值超出 `0`–`1.5` 时会被限制到边界；配置文件里越界的 `temperature` 则会被忽略。`/tone web` 是 `/tone web-tone` 的别名，`/tone custom` 会去掉首尾空白，保留正文内部的换行与缩进。
+`/temp` 的有限数值超出 `0`–`1.5` 时会被限制到边界；配置文件里越界的 `temperature` 则会被忽略。`/tone web` 是 `/tone web-tone` 的别名，`/tone custom` 会去掉首尾空白，保留正文内部的换行与缩进。v0.7.8 在系统提示段设置 `interpolate: false`。`/tone custom` 和配置文件里的 `customPrompt` 都按原文保留 `{{model}}`、`{{示例}}` 等文本，不会触发宿主变量替换或未知变量错误。
 
 ## 搜索通道与用量
 
@@ -86,15 +87,17 @@
 
 ### 首轮输入实测
 
-在 Windows 桌面端自带的 DSH `0.3.0-rc.4` 上，以独立 Web 配置加载 v0.7.7。使用同一空目录、`deepseek-official` / `deepseek-flash`、思考 `off`、输出上限 64 tokens，关闭标题生成。每组均新建空白会话，只发一次「用一句话打个招呼。」，不上传附件。第三组先执行 `/web on`。没有实际调用工具。
+在 Windows 桌面端自带的 DSH `0.3.0-rc.4` 上，以独立 Web 配置加载 v0.7.8。使用同一空目录、`deepseek-official` / `deepseek-flash`、思考 `off`、输出上限 64 tokens，关闭标题生成。每组均新建空白会话，只发一次「用一句话打个招呼。」，不上传附件。第三组先执行 `/web on`。没有实际调用工具。
 
 | 预设 | 首轮工具定义 | 温度 | 实际输入 Token |
 | --- | --- | --- | ---: |
 | 内置 `chat` | `web_search`、`web_fetch` | 未指定 | 416 |
-| 插件 `web-tone`（默认） | 无 | 1 | 109 |
-| 插件 `web-tone` + `/web on` | `web_search`、`web_fetch` | 1 | 453 |
+| 插件 `web-tone`（默认） | 无 | 1 | 58 |
+| 插件 `web-tone` + `/web on` | `web_search`、`web_fetch` | 1 | 402 |
 
-以上是模型服务返回的首轮用量，三组缓存读写均为 0。对比内置 `chat`，默认配置少 307 个输入 Token（约 73.8%），开启搜索后多 37 个。差异包含工具描述、提示词和宿主提醒，不能全部归因于工具数量。路径长度、模型、历史、附件和配置都会改变结果。复测时分别查看 `request/header` 的工具及 `assistant/message` 的最终 `usage`，不要拿 `/chat savings` 当作这组对照的实测值。
+这次内置 `chat` 的 416 个输入 Token 包括 160 个普通输入和 256 个缓存读取。两组插件请求的缓存读写均为 0。相比内置 `chat`，插件默认少 358 个输入 Token（约 86.1%），开启搜索后少 14 个。两种预设的工具描述、提示词和宿主提醒都有差异。复测时请核对 `request/header` 中的工具和 `assistant/message` 中的最终 `usage`。`/chat savings` 使用的是 Standard 基线。
+
+[上次 v0.7.7 实测](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/blob/383e37623704b71f9ac8135342b7b5de17df1f58/docs/TECHNICAL.md#首轮输入实测)中，内置 `chat`、插件默认、插件开启搜索分别为 416、109、453 个输入 Token，插件默认少约 73.8%。这次两组插件请求都比上次少 51 个 Token。旧版会附带目录快照，路径长度会影响差值。两次测量都只代表各自的首轮请求。
 
 **历史示例**：[旧版测量记录](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/blob/5b76b043bbfa077ce070a6353897581de16af19b/README.md)中的 Standard 为 35,967，旧版 `web-tone` 为 1,880，`empty` 为 1,842 个输入 Token。当时 Standard 开启思考，插件关闭思考；README 中约 94.8% 的差异只代表那次环境，不能与上表混用。
 

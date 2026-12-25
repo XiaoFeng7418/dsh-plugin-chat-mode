@@ -82,7 +82,7 @@ function promptText(state, options) {
  * @returns {string}
  */
 function describePromptLength(text) {
-  if (text.length === 0) return '为空，字段不出现'
+  if (text.length === 0) return '当前语气不添加提示文本'
   return 'complete 段，其余工程提示词全部丢弃'
 }
 

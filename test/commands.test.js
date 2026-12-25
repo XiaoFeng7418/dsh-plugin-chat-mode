@@ -123,6 +123,9 @@ test('statusText reports tone, temperature, web and the prompt length', () => {
   assert.match(web, /web=off/u)
   assert.equal(web.includes(String(promptForTone({ tone: 'web-tone', customPrompt: '' }).length)), true)
 
+  const empty = statusText({ ...webState, tone: 'empty' }, options, '默认关（新会话）')
+  assert.match(empty, /0 字符（当前语气不添加提示文本）/u)
+
   const concise = statusText({ ...webState, tone: 'concise' }, options, '默认关（新会话）')
   assert.equal(concise.includes(String(promptForTone({ tone: 'concise', customPrompt: '' }).length)), true)
 
