@@ -34,9 +34,9 @@
 
 ### 引擎版本差异
 
-`engines.dsh` 为 `>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1`。市集和宿主判断时包含预发布版。前一段保留 DSH Go 和 0.3 系列，后一段只放行已验证的 0.4 预览版。v0.7.6 的上限会让 alpha.1 在加载插件前跳过整个预设；升级插件即可，不需要版本豁免。
+`engines.dsh` 为 `>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1 || 0.4.0-alpha.2`。市集和宿主匹配时包含预发布版。第一段保留 DSH Go 和 0.3 系列，后两段逐个列出已验证的 0.4 预览版。DSH `0.4.0-alpha.2` 会在加载前跳过 v0.7.8。升级到 v0.7.9 即可恢复预设和输入框按钮，无需设置版本豁免。
 
-**功能验证**　在 Windows 桌面端自带的 `0.3.0-rc.4` 和 npm 的 `0.4.0-alpha.1` 上分别用独立 Web 配置加载 v0.7.8。两版都用合成模型和模拟联网结果，由宿主实际调度搜索、抓取与长文本附件翻页。新建插件会话的五次请求均无目录快照，切到 Standard 后仍能看到目录，内置 `chat` 保持原样。
+**功能验证**　在 DSH `0.3.0-rc.4`、`0.4.0-alpha.1` 和 `0.4.0-alpha.2` 的独立 Web 配置中加载 v0.7.9。三版均由宿主实际调度搜索、抓取和长文本附件翻页，模型与联网结果由测试程序模拟。每版新建的 Chat Mode 会话中，连续五次请求都没有自动附带工作目录快照。Standard 仍附带目录，内置 `chat` 仍省略目录。
 
 | 请求 | 工具数 | 工具名 |
 | --- | ---: | --- |
@@ -47,7 +47,9 @@
 
 表中统计的是模型可见的工具定义，不是实际调用次数。文件读取权限只保留到下一条用户消息；若搜索保持开启，下一轮纯文本仍有两个联网工具。
 
-- alpha.1 移除的工具注册表选择器不影响本预设，它直接调用 `tools.setRoot()`。客户端注入仍使用 `remote.commands`，以兼容旧版；alpha.1 的 Cordis 会将该服务键规范化为 `remote:commands`。后续预览版需复测此行为和输入框插槽。
+- 在 alpha.2 上，普通对话和开启联网搜索后的请求都没有 `session_search` 或 `session_event_search`。`/web on` 只开启网页搜索与抓取。
+- 在 alpha.2 上用上下文窗口为 65,536 tokens 的模拟模型连续发送长文本。第 11 轮发送前，宿主自动请求摘要。当轮和下一轮均收到了摘要，仍未附带工具定义或工作目录快照。
+- 预设直接调用 `tools.setRoot()`，不依赖 alpha.1 移除的工具注册表选择器。为兼容旧版，客户端仍注入 `remote.commands`。alpha.1 和 alpha.2 的 Cordis 都会将其规范化为 `remote:commands`。alpha.2 的标准 Web 宿主已提供拆分后的命令服务。
 - rc.4 的 `cua_run_code` 直接注册在智能体上，绕过继承层限制。提供 `tools.setRoot()` 的宿主额外使用预设级白名单：声明和调用都只能从当前可见工具中选择上述三个名称。不修改其他预设，也不要求旧宿主安装新的工具注册表包。
 - 在缺少完整过滤能力的旧宿主（如 `0.3.0-rc.1`）上，直接注册到智能体的团队工具仍可能保留。
 - `0.2.2-rc.1`（DSH Go）也可能保留团队工具，且不派发 `agent/inbox/claimed`。插件在 `agent/pre-step` 读取当前用户消息。
@@ -57,7 +59,7 @@
 
 ### 与官方 `chat` 预设共存
 
-对照 DSH [0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/bundle/web-app/presets/chat.patch.yml) 与 [0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/bundle/web-app/presets/chat.patch.yml) 的内置 `preset-chat`（`id: chat`），两版都免安装，且都使用 `compaction-basic`。区别在于：
+对照 DSH [0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/bundle/web-app/presets/chat.patch.yml)、[0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/bundle/web-app/presets/chat.patch.yml) 和 [0.4.0-alpha.2](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.2/packages/bundle/web-app/presets/chat.patch.yml) 的内置 `preset-chat`（`id: chat`）。三版都使用 `compaction-basic`，两个预览版的 `chat.patch.yml` 内容相同。
 
 - **提示与提醒**　两个预设都将工作目录设为可选并关闭可选环境上下文。官方 `persona` 使用完整身份提示，`latest-reminder` 在收到用户输入时通过用户角色的 `<system-reminder>` 补充日期、星期、平台和语言。本插件按语气添加可选的本地日期，不挂载该提醒组件。
 - **联网**：官方原生工具注册表仅允许 `web_search` 和 `web_fetch`，`tool-web` [按服务就绪状态](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/web/tool-web/src/readiness.ts)决定实际提供哪些工具。插件默认关闭两者，`/web on` 后才放行；能否成功调用还取决于服务和凭据。

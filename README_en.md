@@ -23,18 +23,18 @@ Choose the built-in `chat` preset to start chatting without installing anything.
 | Responses | Built-in identity prompt plus a separate date reminder | 5 tones, optional date (`includeDate`), no `temperature` while thinking |
 | Files | No preset-specific `read_attachment` tool | Inline previews and paging for text, code, CSV and DOCX |
 | Long chats and controls | Automatic compaction and `/compact` | Automatic compaction, local commands and usage estimates |
-| Availability | Included in DSH 0.3 | Separate plugin for DSH Go, 0.3 and a tested preview |
+| Availability | Included in DSH 0.3 and the 0.4 previews below | Separate plugin for DSH Go, 0.3 and the previews below |
 
-¹ Counts tool definitions, not input tokens, with default settings and no files. Verified on `0.3.0-rc.4` and `0.4.0-alpha.1`. Older hosts may retain extra tools. See [engine differences](docs/TECHNICAL_en.md#engine-differences).
+¹ Counts tool definitions visible to the model with default settings and no files. Verified on `0.3.0-rc.4`, `0.4.0-alpha.1` and `0.4.0-alpha.2`. Older hosts may retain extra tools. See [engine differences](docs/TECHNICAL_en.md#engine-differences).
 
 ## Install or update
 
-**Compatibility:** `>=0.2.2-rc.1 <0.4.0-0` (including DSH Go, `0.2.2-rc.5` and the 0.3 series) plus `0.4.0-alpha.1`.
+**Compatibility** · `>=0.2.2-rc.1 <0.4.0-0` (including DSH Go, `0.2.2-rc.5` and the 0.3 series) plus `0.4.0-alpha.1` and `0.4.0-alpha.2`.
 
-Open **Plugins → Add plugin** and paste the [v0.7.8](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.8) address:
+If Chat Mode disappeared after upgrading to DSH `0.4.0-alpha.2`, update the plugin to [v0.7.9](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.9). Open **Plugins → Add plugin** and paste the address below.
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.8
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.9
 ```
 
 Quit DSH completely, including the system tray, and restart it. Start a **new conversation** and select **Chat Mode (lightweight+)**. Existing sessions can resend working directory paths stored in their history. Sessions created with the old `chat` preset in v0.5.0 or earlier do not migrate automatically.
@@ -45,8 +45,8 @@ Quit DSH completely, including the system tray, and restart it. Start a **new co
 On Desktop, run either command. Replace `desktop` if you use another profile:
 
 ```sh
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.8
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.8/dsh-plugin-chat-mode-0.7.8.tgz
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.9
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.9/dsh-plugin-chat-mode-0.7.9.tgz
 ```
 
 On DSH Go, switch to the **web interface** from the sidebar. Under **Plugins → +**, add the GitHub address above and enable the plugin. The native interface does not list presets.
@@ -100,7 +100,7 @@ On a desktop with many plugins, the first turn used 35,967 tokens in Standard an
 
 Use `/chat save` for common settings. For options like the date prefix, edit `~/.dsh/chat-mode.json` (or `$DSH_HOME/chat-mode.json` if set) and restart DSH. See [all options](docs/TECHNICAL_en.md#configuration).
 
-On `0.3.0-rc.4` and `0.4.0-alpha.1`, v0.7.8 omits the automatic working directory snapshot. Directory changes, conversation history and uploaded text can still include paths. [What enters the request](docs/TECHNICAL_en.md#how-it-works)
+On `0.3.0-rc.4`, `0.4.0-alpha.1` and `0.4.0-alpha.2`, v0.7.9 omits the automatic working directory snapshot in new conversations. Directory changes, conversation history and uploaded text can still include paths. [What enters the request](docs/TECHNICAL_en.md#how-it-works)
 
 For development, use Node.js 20+ and pnpm: `pnpm install --frozen-lockfile` → `pnpm run typecheck` → `pnpm test`. Users do not need a build step.
 

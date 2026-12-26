@@ -34,9 +34,9 @@ This example shows a first DeepSeek turn with empty history. Fields vary by mode
 
 ### Engine differences
 
-The manifest declares `engines.dsh` as `>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1`. The marketplace and loader include prereleases when matching. The first range preserves DSH Go and 0.3 support; the second admits only the tested 0.4 preview. The v0.7.6 upper bound made alpha.1 skip the bundle before loading it. Update the plugin rather than granting an exemption.
+The manifest declares `engines.dsh` as `>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1 || 0.4.0-alpha.2`. The marketplace and loader include prereleases when matching. The first range preserves DSH Go and 0.3 support. The remaining entries list the two tested 0.4 previews individually. DSH `0.4.0-alpha.2` skips v0.7.8 before loading it. Updating to v0.7.9 restores the preset and composer buttons without a version exemption.
 
-**Functional checks** · We loaded v0.7.8 in separate Web profiles using `0.3.0-rc.4` bundled with Windows Desktop and `0.4.0-alpha.1` from npm. Both hosts dispatched search, fetch and long text file paging with a synthetic model and simulated web responses. All five requests in each new Chat Mode session omitted the directory snapshot. Standard still included it and built-in `chat` still omitted it.
+**Functional checks** · We loaded v0.7.9 in isolated Web profiles on DSH `0.3.0-rc.4`, `0.4.0-alpha.1` and `0.4.0-alpha.2`. All three hosts dispatched web search, page fetching and long text file paging with a simulated model and mocked web responses. Five consecutive requests in each new Chat Mode session omitted the automatic working directory snapshot. Standard still included it and built-in `chat` still omitted it.
 
 | Request | Tools | Names |
 | --- | ---: | --- |
@@ -47,7 +47,9 @@ The manifest declares `engines.dsh` as `>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1`.
 
 The table counts tool definitions visible to the model, not tool calls. File access lasts until the next user message. Leaving Search on keeps the two web tools on the next text-only turn.
 
-- The preset calls `tools.setRoot()` directly, so it does not need the registry selector removed in alpha.1. Client injection retains `remote.commands` for older hosts. Cordis in alpha.1 normalizes that service key to `remote:commands`. Recheck this behavior and the composer slot on subsequent previews.
+- On alpha.2, both plain chat and web-enabled requests omitted `session_search` and `session_event_search`. `/web on` enables only web search and page fetching.
+- On alpha.2, we sent long messages to a simulated model with a 65,536-token context window. The host requested a summary automatically before turn 11. That turn and the next both included the summary and omitted tool definitions and the working directory snapshot.
+- The preset calls `tools.setRoot()` directly, so it works without the registry selector removed in alpha.1. Client injection retains `remote.commands` for older hosts. Cordis in both previews normalizes it to `remote:commands`. The standard alpha.2 Web host provides the separate command service.
 - rc.4 registers `cua_run_code` directly on the agent, bypassing inherited restrictions. When `tools.setRoot()` is available, a preset-local registry limits both declarations and dispatch to the three names above, subject to the current agent restrictions. Other presets are unaffected. Older hosts need no extra registry package.
 - On older hosts without full filtering, such as `0.3.0-rc.1`, team tools registered directly on the agent may remain visible.
 - `0.2.2-rc.1` (DSH Go) can also retain team tools. It does not emit `agent/inbox/claimed`, so the plugin reads the current user message in `agent/pre-step`.
@@ -57,7 +59,7 @@ Both scopes try `allow` first. If the preset cannot allow its own names, the plu
 
 ### Coexisting with the official `chat` preset
 
-We compared the built-in `preset-chat` (`id: chat`) in DSH [0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/bundle/web-app/presets/chat.patch.yml) and [0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/bundle/web-app/presets/chat.patch.yml). Both ship with DSH and use `compaction-basic`.
+We compared the built-in `preset-chat` (`id: chat`) in DSH [0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/bundle/web-app/presets/chat.patch.yml), [0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/bundle/web-app/presets/chat.patch.yml) and [0.4.0-alpha.2](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.2/packages/bundle/web-app/presets/chat.patch.yml). All three use `compaction-basic`. The two previews ship identical `chat.patch.yml` files.
 
 - **Prompt and reminders** · Both presets make the working directory optional and suppress optional context. The built-in `persona` supplies a complete identity prompt. On user input, `latest-reminder` adds the date, weekday, platform and language as a user-role `<system-reminder>`. This plugin adds an optional local date in selected tones and skips that reminder.
 - **Web access.** The built-in native registry allows only `web_search` and `web_fetch`. The tools that `tool-web` actually offers depend on [provider readiness](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/web/tool-web/src/readiness.ts). This plugin hides both by default and offers them after `/web on`. Successful calls still require working providers and any necessary credentials.
