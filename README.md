@@ -25,16 +25,19 @@
 | 长对话与控制 | 自动压缩及 `/compact` | 自动压缩、本地控制命令、用量估算 |
 | 使用方式 | DSH 0.3 系列及下列 0.4 预览版内置 | 另装插件，兼容 DSH Go、0.3 系列及下列预览版 |
 
-¹ 统计默认设置下、未上传文件时模型可见的工具定义数。已在 `0.3.0-rc.4`、`0.4.0-alpha.1` 和 `0.4.0-alpha.2` 验证。部分旧宿主可能保留额外工具。见[引擎差异](docs/TECHNICAL.md#引擎版本差异)。
+¹ 统计默认设置下、未上传文件时模型可见的工具定义数。部分旧宿主可能保留额外工具。见[实测版本与引擎差异](docs/TECHNICAL.md#引擎版本差异)。
 
 ## 安装与升级
 
-**适配范围**　`>=0.2.2-rc.1 <0.4.0-0`（含 DSH Go、`0.2.2-rc.5` 和 0.3 系列），另支持 `0.4.0-alpha.1` 和 `0.4.0-alpha.2`。
+**适配范围**
 
-如果升级到 DSH `0.4.0-alpha.2` 后找不到 Chat Mode，请将插件升级到 [v0.7.9](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.9)。在 **插件 → 添加插件** 中粘贴下方地址。
+- DSH 0.4 仅支持 `0.4.0-alpha.1`、`0.4.0-alpha.2`、`0.4.0-alpha.3` 和 **`0.4.0-rc.1`**。
+- 旧版范围保持为 `>=0.2.2-rc.1 <0.4.0-0`，包含 DSH Go、`0.2.2-rc.5` 和 0.3 系列。
+
+如果升级到 DSH `0.4.0-rc.1` 或 `0.4.0-alpha.3` 后找不到 Chat Mode，请升级到 [v0.7.10](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.10)。在 **插件 → 添加插件** 中粘贴下方地址。
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.9
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.10
 ```
 
 完全退出 DSH（含系统托盘）并重启，**新建会话**，选择 **Chat Mode（轻量增强）**。旧会话里的工作目录可能随历史再次发送。从 v0.5.0 或更早版本升级时，旧 `chat` 会话不会自动迁移。
@@ -45,8 +48,8 @@ github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.9
 桌面端也可任选一条命令安装，其他配置请替换 `desktop`：
 
 ```sh
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.9
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.9/dsh-plugin-chat-mode-0.7.9.tgz
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.10
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.10/dsh-plugin-chat-mode-0.7.10.tgz
 ```
 
 DSH Go 请先在侧栏切换到**网页界面**，通过 **插件 → +** 添加上面的 GitHub 地址并启用。原生界面不列出预设。
@@ -100,7 +103,7 @@ DSH Go 请先在侧栏切换到**网页界面**，通过 **插件 → +** 添加
 
 常用设置可用 `/chat save` 保存。关闭日期前缀等选项请编辑 `~/.dsh/chat-mode.json`（设置了 `DSH_HOME` 时为 `$DSH_HOME/chat-mode.json`），重启后生效。见[完整配置](docs/TECHNICAL.md#配置)。
 
-在 `0.3.0-rc.4`、`0.4.0-alpha.1` 和 `0.4.0-alpha.2` 上，v0.7.9 的新会话不会自动附带当前工作目录。手动切换目录的记录、历史消息和附件正文仍可能包含路径。[了解上下文范围](docs/TECHNICAL.md#工作原理)
+在[已验证的宿主](docs/TECHNICAL.md#引擎版本差异)上，Chat Mode 的新会话不会自动附带当前工作目录。手动切换目录的记录、历史消息和附件正文仍可能包含路径。[了解上下文范围](docs/TECHNICAL.md#工作原理)
 
 开发环境：Node.js 20+ 和 pnpm。`pnpm install --frozen-lockfile` → `pnpm run typecheck` → `pnpm test`。用户安装无需构建。
 
