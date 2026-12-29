@@ -34,13 +34,15 @@
 
 ### 引擎版本差异
 
-v0.7.10 的 `engines.dsh` 声明如下。
+v0.7.11（待发布）的 `engines.dsh` 声明如下。
 
 ```text
->=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1
+>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1 || 0.4.0-rc.2 || 0.4.1-alpha.1
 ```
 
-市集和宿主匹配时包含预发布版。第一段保留 DSH Go 和 0.3 系列，后续各项逐个列出已验证的 0.4 版本。DSH `0.4.0-alpha.3` 和 `0.4.0-rc.1` 都会在加载前跳过 v0.7.9。升级到 v0.7.10 即可恢复预设和输入框按钮，无需设置版本豁免。
+市集和宿主匹配时包含预发布版。第一段保留 DSH Go 和 0.3 系列，后续各项逐个放行指定的 0.4 版本。v0.7.10 尚未放行 `0.4.0-rc.2` 和 `0.4.1-alpha.1`；v0.7.11 补上这两项，不自动接受后续预发布版或正式版。以下旧版本功能记录来自 v0.7.10 的验证，不代表已对新版本重复全部场景。
+
+**v0.7.11 草稿验证状态**：类型检查、全量单测、差异检查与隐私串扫描通过。两个新宿主的临时运行时均因依赖下载网络错误未完成安装，尚未取得实际加载、界面操作或附件端到端冒烟结果。`0.4.0-rc.2` 的[新文本文件权限变更](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.2/docs/upgrade-guide/v0.4.0-rc.2/new-text-file-permissions/guide.zh.md)针对 POSIX 上 `write`、`apply_patch` 新建文件及 `ctx.fs.writeText`；本次未实测 POSIX 权限位。
 
 **功能验证**　在下表六个版本的独立 Web 配置中加载 v0.7.10。宿主实际调度搜索、抓取和长文本附件翻页，模型与联网结果由测试程序模拟。每版新建的 Chat Mode 会话中，连续五次请求都没有自动附带工作目录快照。Standard 仍附带目录，内置 `chat` 仍省略目录。
 
@@ -78,6 +80,8 @@ v0.7.10 的 `engines.dsh` 声明如下。
 - **控制与附件**：内置预设另挂载 `command-compact`，提供手动 `/compact`。插件保留自动压缩，提供自己的五组本地命令和仅针对当前上传文件的 `read_attachment`。这不是对宿主其他命令或附件能力的限制。
 
 自 v0.6.0 起，[本插件的补丁](../cordis.patch.yml) 使用 `preset-chat-mode` / `chat-mode`，避免与官方 `preset-chat` / `chat` 重名。新建会话时选择「Chat Mode（轻量增强）」。旧版插件创建的 `chat` 会话不会自动迁移。
+
+DSH `0.4.1-alpha.1` 将 `ptc` 显示为「智能体模式」、`standard` 显示为「传统模式」，默认关闭传统模式并隐藏 `minimal`。聊天开关只过滤官方内置 `chat`；传统模式开关只控制声明了 `availability: legacy` 的预设。本插件既不是 `chat`，也未声明 `availability`，所以双开关均关闭时仍默认可见、可在尚未锁定模式的会话中选择，无需额外开启开关。见官方[会话模式升级指南](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.1-alpha.1/docs/upgrade-guide/v0.4.1-alpha.1/session-modes/guide.zh.md)。
 
 ## 思考档位与温度
 

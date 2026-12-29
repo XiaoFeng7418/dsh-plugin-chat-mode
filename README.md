@@ -31,16 +31,18 @@
 
 **适配范围**
 
-- DSH 0.4 仅支持 `0.4.0-alpha.1`、`0.4.0-alpha.2`、`0.4.0-alpha.3` 和 **`0.4.0-rc.1`**。
+- v0.7.11（待发布）支持 DSH `0.4.0-alpha.1`、`0.4.0-alpha.2`、`0.4.0-alpha.3`、`0.4.0-rc.1`、**`0.4.0-rc.2` 和 `0.4.1-alpha.1`**，不自动放行其他 0.4 版本。
 - 旧版范围保持为 `>=0.2.2-rc.1 <0.4.0-0`，包含 DSH Go、`0.2.2-rc.5` 和 0.3 系列。
 
-如果升级到 DSH `0.4.0-rc.1` 或 `0.4.0-alpha.3` 后找不到 Chat Mode，请升级到 [v0.7.10](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.10)。在 **插件 → 添加插件** 中粘贴下方地址。
+以下安装示例仍固定为 [v0.7.10](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.10)；DSH `0.4.0-rc.2` 和 `0.4.1-alpha.1` 请等待 v0.7.11 发布。在 **插件 → 添加插件** 中粘贴下方地址。
 
 ```text
 github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.10
 ```
 
 完全退出 DSH（含系统托盘）并重启，**新建会话**，选择 **Chat Mode（轻量增强）**。旧会话里的工作目录可能随历史再次发送。从 v0.5.0 或更早版本升级时，旧 `chat` 会话不会自动迁移。
+
+DSH `0.4.1-alpha.1` 将 `ptc` 显示为「智能体模式」、`standard` 显示为「传统模式」。关闭「传统模式」，甚至同时关闭官方「聊天模式」，本插件的 `chat-mode` 依然默认可见，无需额外开启开关。
 
 <details>
 <summary>CLI 安装与 DSH Go（安卓）</summary>

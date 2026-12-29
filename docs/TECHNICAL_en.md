@@ -34,13 +34,15 @@ This example shows a first DeepSeek turn with empty history. Fields vary by mode
 
 ### Engine differences
 
-The v0.7.10 manifest declares this `engines.dsh` range.
+The v0.7.11 (unreleased) manifest declares this `engines.dsh` range.
 
 ```text
->=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1
+>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1 || 0.4.0-rc.2 || 0.4.1-alpha.1
 ```
 
-The marketplace and loader include prereleases when matching. The first range preserves DSH Go and 0.3 support. The remaining entries list each tested 0.4 version individually. DSH `0.4.0-alpha.3` and `0.4.0-rc.1` both skip v0.7.9 before loading it. Updating to v0.7.10 restores the preset and composer buttons without a version exemption.
+The marketplace and loader include prereleases when matching. The first range preserves DSH Go and 0.3 support; the remaining entries allow specific 0.4 versions. v0.7.10 does not allow `0.4.0-rc.2` or `0.4.1-alpha.1`. v0.7.11 adds those two entries without accepting later previews or stable releases automatically. The older functional checks below were run with v0.7.10 and do not imply every scenario has been repeated on the new hosts.
+
+**v0.7.11 draft validation status**: Type checking, the full unit suite, diff checks and privacy string scanning passed. Dependency download network errors prevented both isolated host runtimes from completing installation, so actual loading, UI operations and end-to-end attachment smoke checks remain unverified. The `0.4.0-rc.2` [new text file permission change](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.2/docs/upgrade-guide/v0.4.0-rc.2/new-text-file-permissions/guide.md) covers new POSIX files created by `write`, `apply_patch` and `ctx.fs.writeText`; POSIX mode bits were not tested in this run.
 
 **Functional checks** · We loaded v0.7.10 in isolated Web profiles on the six DSH versions below. Each host dispatched web search, page fetching and long text file paging with a simulated model and mocked web responses. Five consecutive requests in each new Chat Mode session omitted the automatic working directory snapshot. Standard still included it and built-in `chat` still omitted it.
 
@@ -78,6 +80,8 @@ All six versions listed above ship identical `chat.patch.yml` files for the buil
 - **Controls and files.** Built-in Chat also mounts `command-compact` for manual `/compact`. The plugin keeps automatic compaction, adds five local command groups and provides `read_attachment` for current uploads. This comparison covers the presets, not every command or file feature the host might offer.
 
 Since v0.6.0, [the plugin patch](../cordis.patch.yml) has used `preset-chat-mode` / `chat-mode` to avoid a collision with `preset-chat` / `chat`. Select **Chat Mode (lightweight+)** in a new conversation. Older plugin sessions using `chat` do not migrate automatically.
+
+In DSH `0.4.1-alpha.1`, `ptc` is Agent Mode and `standard` is Legacy Mode. Legacy Mode is disabled by default and `minimal` is hidden. The Chat switch filters only the built-in `chat`; the Legacy switch controls presets marked `availability: legacy`. This plugin has a different ID and no `availability` flag, so it remains visible with both switches disabled and selectable in sessions whose mode is not locked. No additional switch is required. See the upstream [session mode upgrade guide](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.1-alpha.1/docs/upgrade-guide/v0.4.1-alpha.1/session-modes/guide.md).
 
 ## Thinking levels and temperature
 

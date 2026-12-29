@@ -16,12 +16,14 @@ test('the bundle advertises its DSH range to both the loader and the marketplace
   for (const version of [
     '0.2.2-rc.1', '0.2.2-rc.5', '0.3.0-rc.4', '0.3.0-rc.5', '0.3.0',
     '0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-alpha.3', '0.4.0-rc.1',
+    '0.4.0-rc.2', '0.4.1-alpha.1',
   ]) {
     assert.equal(accepts(version), true, version)
   }
   for (const version of [
     '0.2.1', '0.4.0-alpha.0', '0.4.0-alpha.1.1', '0.4.0-alpha.4',
-    '0.4.0-beta.1', '0.4.0-rc.0', '0.4.0-rc.1.1', '0.4.0-rc.2', '0.4.0', '0.5.0',
+    '0.4.0-beta.1', '0.4.0-rc.0', '0.4.0-rc.1.1', '0.4.0-rc.2.1', '0.4.0-rc.3', '0.4.0',
+    '0.4.1-alpha.0', '0.4.1-alpha.1.1', '0.4.1-alpha.2', '0.4.1-beta.1', '0.4.1', '0.5.0',
   ]) {
     assert.equal(accepts(version), false, version)
   }

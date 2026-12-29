@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.7.11 - Unreleased（日期待发版确认）
+
+### Fixed
+
+- Add exact compatibility entries for DSH `0.4.0-rc.2` and `0.4.1-alpha.1`.
+  Preserve the existing host range and reject unlisted 0.4 builds.
+- Update the manifest test to accept both versions and reject neighboring
+  prereleases and stable releases. Runtime code and dependencies are unchanged.
+
+### Documentation
+
+- Explain the Agent Mode (`ptc`) and Legacy Mode (`standard`) names in DSH
+  `0.4.1-alpha.1`. The independent `chat-mode` preset remains visible when
+  Legacy Mode and the built-in Chat Mode are both disabled.
+- Keep installation examples on the published v0.7.10 tag until this release.
+
 ## [0.7.10]
 
 ### Fixed

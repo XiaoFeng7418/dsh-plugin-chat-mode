@@ -31,16 +31,18 @@ Choose the built-in `chat` preset to start chatting without installing anything.
 
 **Compatibility**
 
-- DSH 0.4 support covers only `0.4.0-alpha.1`, `0.4.0-alpha.2`, `0.4.0-alpha.3` and **`0.4.0-rc.1`**.
+- v0.7.11 (unreleased) supports DSH `0.4.0-alpha.1`, `0.4.0-alpha.2`, `0.4.0-alpha.3`, `0.4.0-rc.1`, **`0.4.0-rc.2` and `0.4.1-alpha.1`**. Other 0.4 builds are not enabled automatically.
 - The existing range `>=0.2.2-rc.1 <0.4.0-0` includes DSH Go, `0.2.2-rc.5` and the 0.3 series.
 
-If Chat Mode disappeared after upgrading to DSH `0.4.0-rc.1` or `0.4.0-alpha.3`, update the plugin to [v0.7.10](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.10). Open **Plugins → Add plugin** and paste the address below.
+The installation examples still pin [v0.7.10](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.10). For DSH `0.4.0-rc.2` or `0.4.1-alpha.1`, wait for v0.7.11 to be released. Open **Plugins → Add plugin** and paste the address below.
 
 ```text
 github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.10
 ```
 
 Quit DSH completely, including the system tray, and restart it. Start a **new conversation** and select **Chat Mode (lightweight+)**. Existing sessions can resend working directory paths stored in their history. Sessions created with the old `chat` preset in v0.5.0 or earlier do not migrate automatically.
+
+In DSH `0.4.1-alpha.1`, `ptc` is Agent Mode and `standard` is Legacy Mode. This plugin's `chat-mode` remains visible by default with Legacy Mode disabled, even when the built-in Chat Mode is also disabled. No additional switch is required.
 
 <details>
 <summary>CLI installation and DSH Go on Android</summary>
