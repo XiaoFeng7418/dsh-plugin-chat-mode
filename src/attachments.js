@@ -488,19 +488,22 @@ export function attachmentToolDefinition({ load, allowedOf }) {
     name: ATTACHMENT_TOOL_NAME,
     description: 'Read one attachment uploaded with the current message. Pass the attachment_id shown in the attachment note; use offset to page through long text.',
     parameters: {
-      attachment_id: {
-        type: 'string',
-        description: 'The attachment_id of an upload in the current user message, e.g. sha256:…',
-        required: true,
+      type: 'object',
+      properties: {
+        attachment_id: {
+          type: 'string',
+          description: 'The attachment_id of an upload in the current user message, e.g. sha256:…',
+        },
+        offset: {
+          type: 'number',
+          description: 'Start at the offset shown on the previous page (UTF-16 units, default 0).',
+        },
+        limit: {
+          type: 'number',
+          description: 'Page size in UTF-16 units (default 8192, maximum 32768; surrogate pairs stay together).',
+        },
       },
-      offset: {
-        type: 'number',
-        description: 'Start at the offset shown on the previous page (UTF-16 units, default 0).',
-      },
-      limit: {
-        type: 'number',
-        description: 'Page size in UTF-16 units (default 8192, maximum 32768; surrogate pairs stay together).',
-      },
+      required: ['attachment_id'],
     },
     output: {
       schema: {

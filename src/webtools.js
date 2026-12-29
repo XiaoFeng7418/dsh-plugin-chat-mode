@@ -130,12 +130,15 @@ export function webToolDefinitions(web, limits = {}) {
     name: 'web_search',
     description: 'Search the web for current information. Use it when the answer depends on facts you cannot know offline.',
     parameters: {
-      queries: {
-        type: 'array',
-        items: { type: 'string' },
-        description: 'One or more search queries.',
-        required: true,
+      type: 'object',
+      properties: {
+        queries: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'One or more search queries.',
+        },
       },
+      required: ['queries'],
     },
     output: {
       schema: {
@@ -188,11 +191,14 @@ export function webToolDefinitions(web, limits = {}) {
     name: 'web_fetch',
     description: 'Fetch one web page by URL and return its readable text. Use it after a search when a specific page matters.',
     parameters: {
-      url: {
-        type: 'string',
-        description: 'Absolute http(s) URL to read.',
-        required: true,
+      type: 'object',
+      properties: {
+        url: {
+          type: 'string',
+          description: 'Absolute http(s) URL to read.',
+        },
       },
+      required: ['url'],
     },
     output: {
       schema: {

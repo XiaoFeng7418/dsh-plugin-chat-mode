@@ -351,6 +351,23 @@ test('a preset keeps only the chat tools; an agent keeps them only while web is 
   assert.deepEqual(listeners.size > 0, true)
 })
 
+test('registered tools declare object schemas with only mandatory inputs required', () => {
+  const { registeredTools } = harness()
+  const schemas = Object.fromEntries(registeredTools.map(({ definition }) => [definition.name, definition.parameters]))
+  for (const [name, key] of Object.entries({ web_search: 'queries', web_fetch: 'url', read_attachment: 'attachment_id' })) {
+    const schema = schemas[name]
+    assert.equal(schema.type, 'object', name)
+    assert.deepEqual(schema.required, [key])
+    assert.equal(schema.properties[key].required, undefined)
+  }
+  assert.equal(schemas.web_search.properties.queries.type, 'array')
+  assert.equal(schemas.web_search.properties.queries.items.type, 'string')
+  assert.equal(schemas.web_fetch.properties.url.type, 'string')
+  assert.equal(schemas.read_attachment.properties.attachment_id.type, 'string')
+  assert.equal(schemas.read_attachment.properties.offset.type, 'number')
+  assert.equal(schemas.read_attachment.properties.limit.type, 'number')
+})
+
 test('the web tools stay hidden until /web on, and only those two are added', () => {
   const h = harness()
   assert.deepEqual(h.registeredTools.map((entry) => entry.definition.name), ['web_search', 'web_fetch', 'read_attachment'])
