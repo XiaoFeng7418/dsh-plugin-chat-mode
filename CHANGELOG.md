@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 0.7.11 - Unreleased（日期待发版确认）
+## [0.7.11] - 2026-12-30
 
 ### Fixed
 
@@ -18,7 +18,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Explain the Agent Mode (`ptc`) and Legacy Mode (`standard`) names in DSH
   `0.4.1-alpha.1`. The independent `chat-mode` preset remains visible when
   Legacy Mode and the built-in Chat Mode are both disabled.
-- Keep installation examples on the published v0.7.10 tag until this release.
+- Update installation examples to the v0.7.11 tag and release archive.
 
 ## [0.7.10]
 
@@ -489,6 +489,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Initial release: a `Chat` preset with no tool rows, a short tone prompt, no
   environment snapshot and a `temperature` of 1.
 
+[0.7.11]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.10...v0.7.11
 [0.7.10]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.9...v0.7.10
 [0.7.9]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/compare/v0.7.7...v0.7.8

@@ -34,7 +34,7 @@ This example shows a first DeepSeek turn with empty history. Fields vary by mode
 
 ### Engine differences
 
-The v0.7.11 (unreleased) manifest declares this `engines.dsh` range.
+The v0.7.11 manifest declares this `engines.dsh` range.
 
 ```text
 >=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1 || 0.4.0-rc.2 || 0.4.1-alpha.1
@@ -42,7 +42,7 @@ The v0.7.11 (unreleased) manifest declares this `engines.dsh` range.
 
 The marketplace and loader include prereleases when matching. The first range preserves DSH Go and 0.3 support; the remaining entries allow specific 0.4 versions. v0.7.10 does not allow `0.4.0-rc.2` or `0.4.1-alpha.1`. v0.7.11 adds those two entries without accepting later previews or stable releases automatically. The older functional checks below were run with v0.7.10 and do not imply every scenario has been repeated on the new hosts.
 
-**v0.7.11 draft validation status**: Type checking, the full unit suite, diff checks and privacy string scanning passed. Dependency download network errors prevented both isolated host runtimes from completing installation, so actual loading, UI operations and end-to-end attachment smoke checks remain unverified. The `0.4.0-rc.2` [new text file permission change](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.2/docs/upgrade-guide/v0.4.0-rc.2/new-text-file-permissions/guide.md) covers new POSIX files created by `write`, `apply_patch` and `ctx.fs.writeText`; POSIX mode bits were not tested in this run.
+**v0.7.11 validation status**: Type checking, the full unit suite, diff checks and privacy string scanning passed. Dependency download network errors prevented both isolated host runtimes from completing installation, so actual loading, UI operations and end-to-end attachment smoke checks remain unverified. The `0.4.0-rc.2` [new text file permission change](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.2/docs/upgrade-guide/v0.4.0-rc.2/new-text-file-permissions/guide.md) covers new POSIX files created by `write`, `apply_patch` and `ctx.fs.writeText`; POSIX mode bits were not tested in this run.
 
 **Functional checks** · We loaded v0.7.10 in isolated Web profiles on the six DSH versions below. Each host dispatched web search, page fetching and long text file paging with a simulated model and mocked web responses. Five consecutive requests in each new Chat Mode session omitted the automatic working directory snapshot. Standard still included it and built-in `chat` still omitted it.
 

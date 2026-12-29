@@ -31,13 +31,13 @@ Choose the built-in `chat` preset to start chatting without installing anything.
 
 **Compatibility**
 
-- v0.7.11 (unreleased) supports DSH `0.4.0-alpha.1`, `0.4.0-alpha.2`, `0.4.0-alpha.3`, `0.4.0-rc.1`, **`0.4.0-rc.2` and `0.4.1-alpha.1`**. Other 0.4 builds are not enabled automatically.
+- v0.7.11 supports DSH `0.4.0-alpha.1`, `0.4.0-alpha.2`, `0.4.0-alpha.3`, `0.4.0-rc.1`, **`0.4.0-rc.2` and `0.4.1-alpha.1`**. Other 0.4 builds are not enabled automatically.
 - The existing range `>=0.2.2-rc.1 <0.4.0-0` includes DSH Go, `0.2.2-rc.5` and the 0.3 series.
 
-The installation examples still pin [v0.7.10](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.10). For DSH `0.4.0-rc.2` or `0.4.1-alpha.1`, wait for v0.7.11 to be released. Open **Plugins → Add plugin** and paste the address below.
+To install or update to [v0.7.11](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.11), open **Plugins → Add plugin** and paste the address below.
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.10
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.11
 ```
 
 Quit DSH completely, including the system tray, and restart it. Start a **new conversation** and select **Chat Mode (lightweight+)**. Existing sessions can resend working directory paths stored in their history. Sessions created with the old `chat` preset in v0.5.0 or earlier do not migrate automatically.
@@ -50,8 +50,8 @@ In DSH `0.4.1-alpha.1`, `ptc` is Agent Mode and `standard` is Legacy Mode. This 
 On Desktop, run either command. Replace `desktop` if you use another profile:
 
 ```sh
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.10
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.10/dsh-plugin-chat-mode-0.7.10.tgz
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.11
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.11/dsh-plugin-chat-mode-0.7.11.tgz
 ```
 
 On DSH Go, switch to the **web interface** from the sidebar. Under **Plugins → +**, add the GitHub address above and enable the plugin. The native interface does not list presets.

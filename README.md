@@ -31,13 +31,13 @@
 
 **适配范围**
 
-- v0.7.11（待发布）支持 DSH `0.4.0-alpha.1`、`0.4.0-alpha.2`、`0.4.0-alpha.3`、`0.4.0-rc.1`、**`0.4.0-rc.2` 和 `0.4.1-alpha.1`**，不自动放行其他 0.4 版本。
+- v0.7.11 支持 DSH `0.4.0-alpha.1`、`0.4.0-alpha.2`、`0.4.0-alpha.3`、`0.4.0-rc.1`、**`0.4.0-rc.2` 和 `0.4.1-alpha.1`**，不自动放行其他 0.4 版本。
 - 旧版范围保持为 `>=0.2.2-rc.1 <0.4.0-0`，包含 DSH Go、`0.2.2-rc.5` 和 0.3 系列。
 
-以下安装示例仍固定为 [v0.7.10](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.10)；DSH `0.4.0-rc.2` 和 `0.4.1-alpha.1` 请等待 v0.7.11 发布。在 **插件 → 添加插件** 中粘贴下方地址。
+安装或升级到 [v0.7.11](https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/tag/v0.7.11)：在 **插件 → 添加插件** 中粘贴下方地址。
 
 ```text
-github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.10
+github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.11
 ```
 
 完全退出 DSH（含系统托盘）并重启，**新建会话**，选择 **Chat Mode（轻量增强）**。旧会话里的工作目录可能随历史再次发送。从 v0.5.0 或更早版本升级时，旧 `chat` 会话不会自动迁移。
@@ -50,8 +50,8 @@ DSH `0.4.1-alpha.1` 将 `ptc` 显示为「智能体模式」、`standard` 显示
 桌面端也可任选一条命令安装，其他配置请替换 `desktop`：
 
 ```sh
-dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.10
-dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.10/dsh-plugin-chat-mode-0.7.10.tgz
+dsh plugin --profile desktop add github:XiaoFeng7418/dsh-plugin-chat-mode#v0.7.11
+dsh plugin --profile desktop add https://github.com/XiaoFeng7418/dsh-plugin-chat-mode/releases/download/v0.7.11/dsh-plugin-chat-mode-0.7.11.tgz
 ```
 
 DSH Go 请先在侧栏切换到**网页界面**，通过 **插件 → +** 添加上面的 GitHub 地址并启用。原生界面不列出预设。
